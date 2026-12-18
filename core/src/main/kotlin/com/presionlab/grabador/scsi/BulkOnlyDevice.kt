@@ -1,0 +1,258 @@
+/*
+ * Grabador USB - PresionLAB
+ * Copyright (C) 2026 PresionLAB
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.presionlab.grabador.scsi
+
+import com.presionlab.grabador.io.BlockDevice
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Los dos extremos "bulk" de una memoria USB. En Android lo implementa
+ * UsbDeviceConnection; en las pruebas, un USB simulado.
+ */
+interface BulkTransport {
+    /** Envía datos al dispositivo. Devuelve los bytes enviados o un número negativo si falla. */
+    fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int
+    /** Recibe datos del dispositivo. Devuelve los bytes recibidos o un número negativo si falla. */
+    fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int
+    /** Reinicio de Bulk-Only (petición de clase 0xFF) y limpieza de los extremos detenidos. */
+    fun resetRecovery() {}
+    /** Limpia el "halt" de un extremo; true si funcionó. */
+    fun clearHalt(inEndpoint: Boolean): Boolean = false
+}
+
+class ScsiException(message: String, val senseKey: Int = -1, val asc: Int = -1, val ascq: Int = -1) : IOException(message)
+
+class InquiryInfo(val vendor: String, val product: String, val revision: String, val removable: Boolean) {
+    val label: String get() = listOf(vendor, product).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Memoria USB" }
+}
+
+/**
+ * Protocolo USB Mass Storage Bulk-Only (BOT) con comandos SCSI, como lo usan
+ * EtchDroid y libaums. Así se escribe la memoria completa sin root.
+ */
+class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : BlockDevice {
+    private var tag = 1
+    private val cbw = ByteArray(31)
+    private val csw = ByteArray(13)
+
+    override var blockSize: Int = 512; private set
+    override var blockCount: Long = 0; private set
+    var inquiry: InquiryInfo = InquiryInfo("", "", "", true); private set
+
+    /** Límite por comando: 120 KiB como el valor seguro del kernel Linux (240 sectores). */
+    override val maxTransferBytes: Int get() = 120 * 1024
+
+    /** Prepara la memoria: identificación, espera a que esté lista y lee la capacidad. */
+    fun init() {
+        inquiry = inquiry()
+        waitReady()
+        readCapacity()
+    }
+
+    private fun nextTag(): Int { tag = if (tag == Int.MAX_VALUE) 1 else tag + 1; return tag }
+
+    /**
+     * Ejecuta un comando. [dataIn] true si el dispositivo envía datos.
+     * Devuelve el estado del CSW (0 = bien, 1 = falló).
+     */
+    fun command(cb: ByteArray, data: ByteArray?, dataOff: Int, dataLen: Int, dataIn: Boolean, timeoutMs: Int = 20000): Int {
+        val t = nextTag()
+        val bb = ByteBuffer.wrap(cbw).order(ByteOrder.LITTLE_ENDIAN)
+        java.util.Arrays.fill(cbw, 0)
+        bb.putInt(0, CBW_SIGNATURE)
+        bb.putInt(4, t)
+        bb.putInt(8, dataLen)
+        cbw[12] = if (dataIn) 0x80.toByte() else 0
+        cbw[13] = lun.toByte()
+        cbw[14] = cb.size.toByte()
+        System.arraycopy(cb, 0, cbw, 15, cb.size)
+        transferOut(cbw, 0, 31, timeoutMs, "CBW")
+
+        if (dataLen > 0 && data != null) {
+            if (dataIn) {
+                val n = transferIn(data, dataOff, dataLen, timeoutMs, allowShort = true)
+                if (n < 0) {
+                    // El extremo se detuvo: se limpia y se lee el CSW igual.
+                    io.clearHalt(true)
+                }
+            } else {
+                transferOut(data, dataOff, dataLen, timeoutMs, "datos")
+            }
+        }
+        return readCsw(t, timeoutMs)
+    }
+
+    private fun readCsw(expectedTag: Int, timeoutMs: Int): Int {
+        var n = io.bulkIn(csw, 0, 13, timeoutMs)
+        if (n < 0) {
+            io.clearHalt(true)
+            n = io.bulkIn(csw, 0, 13, timeoutMs)
+        }
+        if (n != 13) {
+            io.resetRecovery()
+            throw IOException("La memoria no respondió al comando (CSW $n bytes)")
+        }
+        val bb = ByteBuffer.wrap(csw).order(ByteOrder.LITTLE_ENDIAN)
+        if (bb.getInt(0) != CSW_SIGNATURE || bb.getInt(4) != expectedTag) {
+            io.resetRecovery()
+            throw IOException("Respuesta USB inválida")
+        }
+        val status = csw[12].toInt() and 0xff
+        if (status == 2) {
+            io.resetRecovery()
+            throw IOException("Error de fase USB; la memoria se reinició")
+        }
+        return status
+    }
+
+    private fun transferOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int, what: String) {
+        var done = 0
+        while (done < len) {
+            val n = io.bulkOut(buf, off + done, len - done, timeoutMs)
+            if (n <= 0) {
+                io.resetRecovery()
+                throw IOException("Falló el envío por USB ($what)")
+            }
+            done += n
+        }
+    }
+
+    private fun transferIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int, allowShort: Boolean): Int {
+        var done = 0
+        while (done < len) {
+            val n = io.bulkIn(buf, off + done, len - done, timeoutMs)
+            if (n < 0) return if (done > 0) done else -1
+            done += n
+            if (n == 0 || (allowShort && n % 512 != 0)) break
+        }
+        return done
+    }
+
+    /** Ejecuta y, si falla, pide el "sense" para explicar el error. */
+    private fun checked(name: String, cb: ByteArray, data: ByteArray?, off: Int, len: Int, dataIn: Boolean, timeoutMs: Int = 20000) {
+        val st = command(cb, data, off, len, dataIn, timeoutMs)
+        if (st != 0) {
+            val s = requestSense()
+            throw ScsiException("$name falló (sense ${hex(s[0])}/${hex(s[1])}/${hex(s[2])})", s[0], s[1], s[2])
+        }
+    }
+
+    /** Devuelve [senseKey, asc, ascq]. */
+    fun requestSense(): IntArray {
+        val data = ByteArray(18)
+        val cb = byteArrayOf(0x03, 0, 0, 0, 18, 0)
+        val st = command(cb, data, 0, 18, true)
+        if (st != 0) return intArrayOf(-1, -1, -1)
+        return intArrayOf(data[2].toInt() and 0x0f, data[12].toInt() and 0xff, data[13].toInt() and 0xff)
+    }
+
+    fun inquiry(): InquiryInfo {
+        val data = ByteArray(36)
+        checked("INQUIRY", byteArrayOf(0x12, 0, 0, 0, 36, 0), data, 0, 36, true)
+        fun s(a: Int, b: Int) = String(data, a, b - a, Charsets.US_ASCII).trim { it <= ' ' }
+        return InquiryInfo(s(8, 16), s(16, 32), s(32, 36), (data[1].toInt() and 0x80) != 0)
+    }
+
+    fun testUnitReady(): Boolean = command(ByteArray(6), null, 0, 0, false) == 0
+
+    private fun waitReady() {
+        for (i in 0 until 20) {
+            if (testUnitReady()) return
+            val s = requestSense()
+            // 2/3A = sin medio (lector de tarjetas vacío)
+            if (s[0] == 2 && s[1] == 0x3a) throw ScsiException("No hay tarjeta o medio en el lector", s[0], s[1], s[2])
+            try { Thread.sleep(250) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+        }
+    }
+
+    fun readCapacity() {
+        val d = ByteArray(8)
+        checked("READ CAPACITY", byteArrayOf(0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0), d, 0, 8, true)
+        val bb = ByteBuffer.wrap(d).order(ByteOrder.BIG_ENDIAN)
+        val last = bb.getInt(0).toLong() and 0xffffffffL
+        var bs = bb.getInt(4)
+        var count = last + 1
+        if (last == 0xffffffffL) {
+            val d16 = ByteArray(32)
+            val cb = ByteArray(16); cb[0] = 0x9e.toByte(); cb[1] = 0x10; cb[13] = 32
+            checked("READ CAPACITY(16)", cb, d16, 0, 32, true)
+            val b16 = ByteBuffer.wrap(d16).order(ByteOrder.BIG_ENDIAN)
+            count = b16.getLong(0) + 1
+            bs = b16.getInt(8)
+        }
+        if (bs <= 0 || bs > 65536 || bs % 512 != 0) throw IOException("Tamaño de bloque raro: $bs")
+        blockSize = bs
+        blockCount = count
+    }
+
+    override fun read(lba: Long, buf: ByteArray, off: Int, count: Int) {
+        rw(false, lba, buf, off, count)
+    }
+
+    override fun write(lba: Long, buf: ByteArray, off: Int, count: Int) {
+        rw(true, lba, buf, off, count)
+    }
+
+    private fun rw(write: Boolean, lba: Long, buf: ByteArray, off: Int, count: Int) {
+        require(count > 0)
+        if (lba < 0 || lba + count > blockCount) throw IOException("Fuera de la memoria: bloque $lba + $count de $blockCount")
+        val len = count * blockSize
+        val cb: ByteArray
+        if (lba + count <= 0xffffffffL && count <= 0xffff) {
+            cb = ByteArray(10)
+            cb[0] = (if (write) 0x2a else 0x28).toByte()
+            putBe32(cb, 2, lba)
+            cb[7] = (count shr 8).toByte(); cb[8] = count.toByte()
+        } else {
+            cb = ByteArray(16)
+            cb[0] = (if (write) 0x8a else 0x88).toByte()
+            putBe32(cb, 2, lba ushr 32); putBe32(cb, 6, lba)
+            putBe32(cb, 10, count.toLong())
+        }
+        var attempt = 0
+        while (true) {
+            try {
+                checked(if (write) "WRITE" else "READ", cb, buf, off, len, !write, 30000)
+                return
+            } catch (e: IOException) {
+                attempt++
+                if (attempt >= 3) throw e
+                // Error pasajero (cable o memoria lenta): se reintenta igual que hace el kernel.
+                try { Thread.sleep(300L * attempt) } catch (_: InterruptedException) { throw e }
+            }
+        }
+    }
+
+    override fun flush() {
+        // No todas las memorias lo aceptan; si falla, no es grave.
+        try { command(byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), null, 0, 0, false, 60000) } catch (_: IOException) {}
+    }
+
+    override fun close() {}
+
+    companion object {
+        const val CBW_SIGNATURE = 0x43425355
+        const val CSW_SIGNATURE = 0x53425355
+        private fun hex(v: Int) = if (v < 0) "?" else Integer.toHexString(v)
+        private fun putBe32(b: ByteArray, at: Int, v: Long) {
+            b[at] = (v ushr 24).toByte(); b[at + 1] = (v ushr 16).toByte(); b[at + 2] = (v ushr 8).toByte(); b[at + 3] = v.toByte()
+        }
+    }
+}

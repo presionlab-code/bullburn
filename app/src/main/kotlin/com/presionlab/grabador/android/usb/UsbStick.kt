@@ -1,0 +1,117 @@
+/*
+ * Grabador USB - PresionLAB
+ * Copyright (C) 2026 PresionLAB
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.presionlab.grabador.android.usb
+
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
+import android.os.Build
+import com.presionlab.grabador.scsi.BulkOnlyDevice
+import com.presionlab.grabador.scsi.BulkTransport
+import java.io.Closeable
+import java.io.IOException
+
+/** Una memoria USB conectada por OTG que habla Bulk-Only (clase 8, subclase 6, protocolo 0x50). */
+class UsbStick(val device: UsbDevice, val iface: UsbInterface, private val inEp: UsbEndpoint, private val outEp: UsbEndpoint) {
+
+    /** Abre la memoria y devuelve el disco listo. Necesita permiso de USB. */
+    fun open(manager: UsbManager): OpenStick {
+        val conn = manager.openDevice(device) ?: throw IOException("Android no dejó abrir la memoria. Desconéctala y vuelve a conectarla.")
+        // force=true suelta la memoria del sistema si Android la tenía montada.
+        if (!conn.claimInterface(iface, true)) {
+            conn.close()
+            throw IOException("No se pudo tomar la memoria. Cierra otras apps que la usen y vuelve a conectarla.")
+        }
+        val transport = AndroidBulkTransport(conn, iface, inEp, outEp)
+        val disk = BulkOnlyDevice(transport)
+        try {
+            disk.init()
+        } catch (e: Exception) {
+            conn.releaseInterface(iface); conn.close()
+            throw e
+        }
+        return OpenStick(conn, iface, disk)
+    }
+
+    companion object {
+        /** Busca las memorias USB conectadas. */
+        fun find(manager: UsbManager): List<UsbStick> {
+            val out = ArrayList<UsbStick>()
+            for (dev in manager.deviceList.values) {
+                for (i in 0 until dev.interfaceCount) {
+                    val itf = dev.getInterface(i)
+                    if (itf.interfaceClass != UsbConstants.USB_CLASS_MASS_STORAGE) continue
+                    if (itf.interfaceSubclass != 6 || itf.interfaceProtocol != 0x50) continue
+                    var ein: UsbEndpoint? = null
+                    var eout: UsbEndpoint? = null
+                    for (e in 0 until itf.endpointCount) {
+                        val ep = itf.getEndpoint(e)
+                        if (ep.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
+                        if (ep.direction == UsbConstants.USB_DIR_IN) ein = ep else eout = ep
+                    }
+                    if (ein != null && eout != null) { out.add(UsbStick(dev, itf, ein, eout)); break }
+                }
+            }
+            return out
+        }
+    }
+}
+
+class OpenStick(private val conn: UsbDeviceConnection, private val iface: UsbInterface, val disk: BulkOnlyDevice) : Closeable {
+    override fun close() {
+        try { conn.releaseInterface(iface) } catch (_: Exception) {}
+        conn.close()
+    }
+}
+
+/** Transferencias bulk por la API USB Host de Android (sin root). */
+class AndroidBulkTransport(
+    private val conn: UsbDeviceConnection,
+    private val iface: UsbInterface,
+    private val inEp: UsbEndpoint,
+    private val outEp: UsbEndpoint,
+) : BulkTransport {
+    // Antes de Android 9 bulkTransfer acepta como máximo 16 KiB por llamada y no tiene offset.
+    private val maxChunk = if (Build.VERSION.SDK_INT >= 28) 1 shl 20 else 16384
+
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        val n = minOf(len, maxChunk)
+        return conn.bulkTransfer(outEp, buf, off, n, timeoutMs)
+    }
+
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        val n = minOf(len, maxChunk)
+        return conn.bulkTransfer(inEp, buf, off, n, timeoutMs)
+    }
+
+    override fun clearHalt(inEndpoint: Boolean): Boolean {
+        val ep = if (inEndpoint) inEp else outEp
+        // CLEAR_FEATURE(ENDPOINT_HALT)
+        return conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 5000) >= 0
+    }
+
+    override fun resetRecovery() {
+        // Bulk-Only Mass Storage Reset + limpiar ambos extremos (USB MSC BOT 5.3.4)
+        conn.controlTransfer(0x21, 0xff, 0, iface.id, null, 0, 5000)
+        clearHalt(true)
+        clearHalt(false)
+    }
+}
