@@ -7,3 +7,4 @@ local.properties
 /sdk/
 .kotlin/
 keystore/
+__pycache__/
