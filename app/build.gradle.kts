@@ -15,7 +15,12 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     compileOnly(files(rootProject.file("sdk/android-34.jar")))
+    testImplementation(kotlin("test"))
 }
+
+// Pruebas de la lógica de la app que no necesita Android (tamaños, revisión de imágenes, volúmenes).
+tasks.test { useJUnitPlatform(); environment("LC_ALL", "C.UTF-8")
+    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
 
 // Herramientas para tools/check-android.sh (todas de Maven Central).
 val proguardTool by configurations.creating

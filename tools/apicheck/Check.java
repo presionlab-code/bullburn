@@ -1,5 +1,5 @@
 /*
- * Grabador USB - PresionLAB
+ * Bullburn by PresionLAB - grabador de memorias USB
  * Copyright (C) 2026 PresionLAB
  *
  * This program is free software: you can redistribute it and/or modify
@@ -29,6 +29,8 @@ public class Check {
     // Llamadas que el código protege con Build.VERSION.SDK_INT, así que no fallan en el J3.
     static final String[] GUARDED = {
         "android.content.Context.registerReceiver(android.content.BroadcastReceiver, android.content.IntentFilter, int)",
+        // Todas las llamadas de esta clase revisan Build.VERSION.SDK_INT antes.
+        "com/presionlab/grabador/android/Compat.class:",
     };
     static int problems = 0;
 

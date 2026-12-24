@@ -1,5 +1,5 @@
 /*
- * Grabador USB - PresionLAB
+ * Bullburn by PresionLAB - grabador de memorias USB
  * Copyright (C) 2026 PresionLAB
  *
  * This program is free software: you can redistribute it and/or modify
