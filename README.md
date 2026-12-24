@@ -1,5 +1,7 @@
 # Bullburn by PresionLAB
 
+*[Read in English](README.en.md)*
+
 Graba memorias USB desde un teléfono Android, sin root, por un cable o adaptador OTG.
 Tiene tres módulos y la persona elige cuál usar:
 
