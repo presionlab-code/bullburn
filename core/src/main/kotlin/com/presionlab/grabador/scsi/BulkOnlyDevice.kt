@@ -81,7 +81,11 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
      * Límite por comando: 120 KiB como el valor seguro del kernel Linux (240 sectores).
      * Si la memoria se traba, se baja hasta 32 KiB para tratarla con más cuidado.
      */
-    @Volatile var limitBytes = 120 * 1024; private set
+    // 64 KiB desde el principio: con la Maxell, la grabación siguió estable después de bajar a 60 KiB.
+    @Volatile var limitBytes = 64 * 1024; private set
+    private var bytesSinceSync = 0L
+    private var syncEvery = SYNC_EVERY
+    var syncs = 0; private set
     override val maxTransferBytes: Int get() = limitBytes
 
     /** Avisos para la pantalla mientras se recupera la memoria (por ejemplo "Reconectando la memoria"). */
@@ -142,6 +146,8 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         note("volví a escribir lo último antes del fallo: ${bytes / 1024} KiB desde el bloque $first")
     }
 
+    private fun pause(ms: Long) { try { Thread.sleep(ms) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
+
     /** Reinicio Bulk-Only. La memoria puede perder lo que tenía en su caché, así que luego se reescribe lo último. */
     private fun botReset() { io.resetRecovery(); needReplay = true }
 
@@ -187,6 +193,7 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
             .append(", envío actual: ").append(limitBytes / 1024).append(" KiB\n")
         sb.append("Tiempos: promedio ").append(if (commands > 0) totalMs / commands else 0).append(" ms, máximo ").append(maxMs)
             .append(" ms, más de 1 s: ").append(slow1s).append(", más de 5 s: ").append(slow5s).append('\n')
+        if (syncs > 0) sb.append("Pausas para vaciar la caché: ").append(syncs).append('\n')
         if (replays > 0) sb.append("Reescrituras de lo último tras recuperar: ").append(replays).append('\n')
         if (revived.isNotEmpty()) sb.append("Recuperaciones: ").append(revived.entries.joinToString(", ") { "${it.key} ${it.value}" }).append('\n')
         synchronized(events) { if (recent.isNotEmpty()) { sb.append("Últimos comandos:\n"); for (r in recent) sb.append("  ").append(r).append('\n') } }
@@ -387,7 +394,16 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                 val t0 = now()
                 checked(if (write) "WRITE" else "READ", cb, buf, off, len, !write, 30000)
                 track(write, lba, count, now() - t0)
-                if (write) remember(lba, buf, off, len)
+                if (write) {
+                    remember(lba, buf, off, len)
+                    bytesSinceSync += len
+                    if (bytesSinceSync >= syncEvery) {
+                        // Pausa breve para que la memoria vacíe su caché antes de que se llene y se trabe.
+                        bytesSinceSync = 0
+                        flush(); syncs++
+                        pause(SYNC_PAUSE_MS)
+                    }
+                }
                 if (attempt > 0) onStatus?.invoke("")
                 return
             } catch (e: IOException) {
@@ -440,6 +456,9 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                     if (recoverReady()) { revived[step] = (revived[step] ?: 0) + 1; note("volvió con: $step") }
                     needReplay = true
                 }
+                // Después de un tropiezo se va más despacio: pausa y vaciado de caché más seguido.
+                if (syncEvery > SYNC_EVERY_CAREFUL) { syncEvery = SYNC_EVERY_CAREFUL; note("desde ahora, una pausa cada ${syncEvery shr 20} MB") }
+                pause(1000)
                 // A partir de ahora, pedazos más chicos: algunas memorias se traban con envíos grandes.
                 if (limitBytes > 32 * 1024) {
                     limitBytes = maxOf(32 * 1024, limitBytes / 2 / blockSize * blockSize)
@@ -537,7 +556,10 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     companion object {
         private const val STUCK_ATTEMPTS = 4
         private const val REPLAY_BYTES = 16L shl 20
-        private val BACKOFF_MS = longArrayOf(300, 1000, 2000, 4000, 8000)
+        private const val SYNC_EVERY = 64L shl 20
+        private const val SYNC_EVERY_CAREFUL = 16L shl 20
+        private const val SYNC_PAUSE_MS = 150L
+        private val BACKOFF_MS = longArrayOf(1000, 2000, 3000, 5000, 8000)
         const val CBW_SIGNATURE = 0x43425355
         const val CSW_SIGNATURE = 0x53425355
         private fun hex(v: Int) = if (v < 0) "?" else Integer.toHexString(v)

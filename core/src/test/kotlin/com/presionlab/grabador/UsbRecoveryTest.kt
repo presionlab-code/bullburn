@@ -167,7 +167,7 @@ class UsbRecoveryTest {
         RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
         assertContentEquals(img, disk.copyOf(img.size))
         assertTrue(t.reattached == 1)
-        assertTrue(dev.limitBytes < 120 * 1024, "debió bajar el tamaño de cada envío")
+        assertTrue(dev.limitBytes < 64 * 1024, "debió bajar el tamaño de cada envío")
     }
 
     @Test
@@ -226,5 +226,18 @@ class UsbRecoveryTest {
         RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet, verify = true)
         assertContentEquals(img, disk.copyOf(img.size))
         assertTrue(dev.replays >= 1, dev.diagnostics())
+    }
+
+    @Test
+    fun pausesToFlushTheCacheDuringLongWrites() {
+        val disk = ByteArray(160 shl 20)
+        val dev = BulkOnlyDevice(FakeUsbStick(disk, notReadyTimes = 0))
+        dev.init()
+        assertEquals(64 * 1024, dev.limitBytes)
+        val img = ByteArray(150 shl 20)
+        Random(23).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet, verify = false)
+        assertEquals(2, dev.syncs, dev.diagnostics())
+        assertContentEquals(img, disk.copyOf(img.size))
     }
 }
