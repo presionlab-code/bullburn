@@ -58,14 +58,17 @@ object WriteJob {
                     Module.WINDOWS -> {
                         val info = WindowsWriter.inspect(src)
                         // Tras formatear, "desmontar y montar" la memoria por software antes de copiar.
-                        WindowsWriter.write(info, disk, cancel, progress, r.verify) {
+                        // Partición de arranque UEFI:NTFS de Rufus (GPLv3), guardada en la app.
+                        val uefi = ctx.assets.open("uefi-ntfs.img").use { it.readBytes() }
+                        WindowsWriter.write(info, disk, cancel, progress, r.verify, uefi) {
                             progress.onProgress(com.presionlab.grabador.io.Phase.PREPARING, 0, 1, "Reiniciando la memoria")
                             disk.softRemount()
                         }
                         rows.add(check(r.verify))
                         rows.add(capacityRow)
-                        rows.add(if (info.hasUefi) Row("Arranque", "UEFI y Secure Boot") else Row("Arranque", "Sin UEFI: puede no arrancar", Row.BAD))
-                        if (info.label.isNotBlank()) rows.add(Row("Nombre de la memoria", info.label.take(11).uppercase()))
+                        rows.add(Row("Formato", "NTFS, install.wim entero"))
+                        rows.add(if (info.hasUefi) Row("Arranque", "UEFI, con UEFI:NTFS") else Row("Arranque", "Sin UEFI: puede no arrancar", Row.BAD))
+                        if (info.label.isNotBlank()) rows.add(Row("Nombre de la memoria", info.label.take(32)))
                     }
                     Module.LINUX -> {
                         val sha = MessageDigest.getInstance("SHA-256")

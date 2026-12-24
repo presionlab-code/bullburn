@@ -25,7 +25,7 @@ enum class Module(val title: String, val blurb: String, val icon: String, val ac
 
     /** Nombres de las etapas que se muestran en la pantalla de avance. */
     fun steps(verify: Boolean): List<String> {
-        val first = if (this == WINDOWS) "Preparar FAT32" else "Preparar la memoria"
+        val first = if (this == WINDOWS) "Preparar NTFS" else "Preparar la memoria"
         val second = when (this) { WINDOWS -> "Copiar archivos"; LINUX -> "Grabar la imagen"; MAC -> "Descomprimir y grabar" }
         return if (verify) listOf(first, second, "Comprobar leyendo de vuelta") else listOf(first, second)
     }

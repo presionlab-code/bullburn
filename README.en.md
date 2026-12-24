@@ -5,10 +5,12 @@
 Write USB flash drives from an Android phone, without root, over an OTG cable or adapter.
 It has three modules, and you pick which one to use:
 
-- **Windows:** works like Rufus. It builds a new FAT32 partition on the drive, copies the
-  files from the ISO and, if `sources/install.wim` is larger than 4 GB, splits it into `.swm`
-  files. The drive boots with **UEFI** (Secure Boot included). It does not boot on old
-  computers that only have a legacy BIOS.
+- **Windows:** works like Rufus in NTFS mode. It builds a new NTFS partition on the drive and
+  copies the files from the ISO, with `sources/install.wim` whole, not split. At the end of the
+  drive it adds Rufus's small **UEFI:NTFS** partition, which lets a **UEFI** PC boot from NTFS.
+  Its loaders are signed by Microsoft: with Secure Boot on, you may need to allow third-party
+  certificates (Microsoft UEFI CA) on the PC. It does not boot on old computers that only have
+  a legacy BIOS.
 - **Linux:** works like balenaEtcher and Win32 Disk Imager. It writes the ISO or IMG as is,
   byte by byte, and reads it back at the end to verify it. It shows the image's SHA-256
   checksum so you can compare it with the one on the download page. Compressed images
@@ -35,7 +37,8 @@ sh tools/build-apk.sh          # produces build/apk/bullburn-debug.apk
 exists on Android 5.0, `dx`, `aapt2`, `zipalign` and `apksigner` (Debian/Ubuntu packages).
 The test APK is signed with a test key created in `keystore/` (not committed).
 
-Tests: `gradle :core:test :app:test`. Some of them use `fsck.fat`, `mtools` and `wimlib-imagex`.
+Tests: `gradle :core:test :app:test`. Some of them use `fsck.fat`, `mtools`, `wimlib-imagex` and
+the `ntfs-3g` tools (`ntfscat`, `ntfsls`, `ntfsfix`).
 
 ## Status
 
@@ -48,6 +51,12 @@ Tests: `gradle :core:test :app:test`. Some of them use `fsck.fat`, `mtools` and 
 - Bullburn's code is free software under the **GNU GPL version 3** (see `LICENSE`).
 - It is based on ideas from Rufus, balenaEtcher, Win32 Disk Imager, EtchDroid, libaums,
   wimlib, dmg2img and LZFSE.
+- The NTFS layout follows ntfs-3g's `mkntfs` (GPLv2 or later): the system records come from
+  a template of an empty volume made with `mkntfs` (`tools/ntfs/`).
+- `app/src/main/assets/uefi-ntfs.img` is Rufus's UEFI:NTFS partition, unchanged
+  ([pbatard/rufus](https://github.com/pbatard/rufus), `res/uefi`). It holds the
+  [UEFI:NTFS](https://github.com/pbatard/uefi-ntfs) loader and the NTFS (ntfs-3g) and exFAT
+  ([EfiFs](https://github.com/pbatard/efifs)) drivers, all under the GPL.
 - It uses Apache Commons Compress and XZ for Java (Apache 2.0 and public domain).
 - Geist font by Vercel, under the SIL Open Font License 1.1 (`app/src/main/assets/fonts/OFL-Geist.txt`).
 - The PresionLAB logo (`app/src/main/assets/presionlab/`) is a PresionLAB trademark: it is

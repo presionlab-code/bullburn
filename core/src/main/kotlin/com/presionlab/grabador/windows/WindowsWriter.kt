@@ -39,18 +39,21 @@ class WindowsIsoInfo(
     val hasUefi: Boolean,
     val warnings: List<String>,
     internal val maxPart: Long,
+    /** true: NTFS con install.wim entero y arranque UEFI:NTFS. false: FAT32 con install.wim partido. */
+    val ntfs: Boolean,
 )
 
 /**
- * Módulo Windows al estilo Rufus: FAT32 nuevo, archivos de la ISO copiados uno a
- * uno e install.wim partido en .swm si pasa de 4 GB. Arranca por UEFI (con
- * Secure Boot, porque usa el bootx64.efi firmado de Microsoft).
+ * Módulo Windows al estilo Rufus. Por defecto, NTFS: los archivos de la ISO se
+ * copian uno a uno, install.wim entero, y al final va la partición UEFI:NTFS de
+ * Rufus para arrancar por UEFI. Queda también el modo FAT32 (install.wim partido
+ * en .swm), que arranca con el cargador de Microsoft directamente.
  */
 object WindowsWriter {
     private const val MAX_FAT_FILE = 0xffffffffL
 
     /** splitAbove y maxPart solo se cambian en las pruebas. */
-    fun inspect(iso: ImageSource, splitAbove: Long = MAX_FAT_FILE, maxPart: Long = WimSplitter.DEFAULT_MAX_PART): WindowsIsoInfo {
+    fun inspect(iso: ImageSource, splitAbove: Long = MAX_FAT_FILE, maxPart: Long = WimSplitter.DEFAULT_MAX_PART, ntfs: Boolean = true): WindowsIsoInfo {
         val fs = IsoFileSystem.open(iso)
         val warnings = ArrayList<String>()
         if (fs.root.find("sources") == null || (fs.root.find("sources/install.wim") == null && fs.root.find("sources/install.esd") == null && fs.root.find("sources/install.swm") == null)) {
@@ -63,6 +66,7 @@ object WindowsWriter {
         fs.root.walk { path, e ->
             if (e.isDir) return@walk
             count++
+            if (ntfs) { total += e.size; return@walk }          // en NTFS nada se parte
             if (e.size > splitAbove) {
                 val lower = path.lowercase()
                 if (lower == "sources/install.wim" || lower == "sources/install.esd") {
@@ -76,13 +80,30 @@ object WindowsWriter {
             }
             total += e.size
         }
-        return WindowsIsoInfo(fs, fs.volumeLabel, total, count, split, parts, hasUefi, warnings, maxPart)
+        return WindowsIsoInfo(fs, fs.volumeLabel, total, count, split, parts, hasUefi, warnings, maxPart, ntfs)
     }
 
     /** [onFormatted] se llama cuando la memoria ya quedó formateada, antes de copiar los archivos. */
-    fun write(info: WindowsIsoInfo, dev: BlockDevice, cancel: CancelToken, progress: ProgressListener, verify: Boolean = true, onFormatted: (() -> Unit)? = null) {
-        progress.onProgress(Phase.PREPARING, 0, 1, "Preparando FAT32")
+    fun write(info: WindowsIsoInfo, dev: BlockDevice, cancel: CancelToken, progress: ProgressListener, verify: Boolean = true,
+              uefiNtfs: ByteArray? = null, onFormatted: (() -> Unit)? = null) {
         val v = VerifyingDevice(dev)
+        if (info.ntfs) {
+            progress.onProgress(Phase.PREPARING, 0, 1, "Preparando NTFS")
+            val builder = NtfsBuilder(v, info.label, uefiNtfs)
+            if (info.totalBytes > builder.capacityBytes) {
+                throw UserFacingException("Los archivos de Windows (${info.totalBytes / 1_000_000} MB) no caben en esta memoria.")
+            }
+            val root = FatNode.Dir("")
+            addDir(info, info.fs.root, root, "")
+            var done = 0L
+            builder.build(root, cancel, { n ->
+                done += n
+                progress.onProgress(Phase.WRITING, done, info.totalBytes, "")
+            }, onFormatted)
+            if (verify) v.verify(cancel, progress)
+            return
+        }
+        progress.onProgress(Phase.PREPARING, 0, 1, "Preparando FAT32")
         val builder = Fat32Builder(v, info.label)
         if (info.totalBytes > builder.capacityBytes) {
             throw UserFacingException("Los archivos de Windows (${info.totalBytes / 1_000_000} MB) no caben en esta memoria.")

@@ -57,7 +57,8 @@ object Analyzer {
             val wim = info.fs.root.find(split)?.size ?: 0L
             notes.add(Note(Note.Kind.INFO, "${split.substringAfterLast('/')} pesa ${Fmt.size(wim)}. Lo parto en ${info.splitParts} partes para que quepa en FAT32."))
         }
-        if (info.hasUefi) notes.add(Note(Note.Kind.OK, "Arranca por UEFI, con Secure Boot. No arranca en computadoras viejas que solo tienen BIOS."))
+        notes.add(Note(Note.Kind.INFO, "La memoria queda en NTFS, con install.wim entero, como hace Rufus con esta ISO."))
+        if (info.hasUefi) notes.add(Note(Note.Kind.OK, "Arranca por UEFI con el cargador UEFI:NTFS. Con el Arranque seguro encendido, puede que en la PC haya que permitir los certificados de terceros (Microsoft UEFI CA). No arranca en computadoras viejas que solo tienen BIOS."))
         for (w in info.warnings) notes.add(Note(Note.Kind.WARN, w))
         val label = info.label.ifBlank { "ISO de Windows" }
         return ImageInfo(src.name, src.size, "${Fmt.size(src.size)} · $label", notes, info.totalBytes)

@@ -11,7 +11,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/dex"
 aapt2 compile --dir app/src/main/res -o "$OUT/res.zip"
 aapt2 link -o "$OUT/base.apk" -I sdk/android-34.jar \
   --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets \
-  --min-sdk-version 21 --target-sdk-version 34 --version-code 10 --version-name 0.10 \
+  --min-sdk-version 21 --target-sdk-version 34 --version-code 11 --version-name 0.11 \
   "$OUT/res.zip"
 unzip -q build/android/classes.dex.zip -d "$OUT/dex"
 cp "$OUT/base.apk" "$OUT/unsigned.apk"

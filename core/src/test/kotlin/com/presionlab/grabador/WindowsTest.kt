@@ -45,7 +45,7 @@ class WindowsTest {
         img.deleteOnExit()
         RandomAccessFile(img, "rw").use { it.setLength(300L * 1024 * 1024) }
         ChannelImageSource.open(iso.path).use { src ->
-            val info = WindowsWriter.inspect(src, splitAbove = 1L shl 20, maxPart = 700L * 1024)
+            val info = WindowsWriter.inspect(src, splitAbove = 1L shl 20, maxPart = 700L * 1024, ntfs = false)
             assertTrue(info.hasUefi)
             assertEquals("sources/install.wim", info.splitFile)
             assertTrue(info.splitParts >= 3, "partes ${info.splitParts}")
@@ -92,5 +92,59 @@ class WindowsTest {
             val (rc3, out3) = run("wimlib-imagex", "verify", "install.swm", "--ref=install*.swm", dir = File(dir, "sources"))
             assertEquals(0, rc3, out3)
         }
+    }
+
+    @Test
+    fun windowsIsoToNtfsWithWholeWim() {
+        val iso = File(javaClass.getResource("/iso/win-mini.iso")!!.toURI())
+        val img = File.createTempFile("usbntfs", ".img"); img.deleteOnExit()
+        RandomAccessFile(img, "rw").use { it.setLength(400L * 1024 * 1024) }
+        val uefi = File("../app/src/main/assets/uefi-ntfs.img").takeIf { it.exists() }?.readBytes()
+        var wimHash = ""
+        ChannelImageSource.open(iso.path).use { src ->
+            val info = WindowsWriter.inspect(src, splitAbove = 1L shl 20, maxPart = 700L * 1024)
+            assertTrue(info.ntfs)
+            assertEquals(null, info.splitFile)
+            val wim = info.fs.root.find("sources/install.wim")!!
+            val wb = ByteArray(wim.size.toInt()); info.fs.source(wim).readFully(0, wb, 0, wb.size)
+            wimHash = MessageDigest.getInstance("SHA-256").digest(wb).joinToString("") { "%02x".format(it) }
+            RandomAccessFile(img, "rw").use { raf ->
+                val dev = FileBlockDevice(raf)
+                var phases = HashSet<String>()
+                var remounts = 0
+                WindowsWriter.write(info, dev, CancelToken(), ProgressListener { ph, _, _, _ -> phases.add(ph.name) }, uefiNtfs = uefi) {
+                    assertTrue(phases.none { it == "WRITING" }, "se llamó después de copiar")
+                    remounts++
+                }
+                assertEquals(1, remounts)
+                assertTrue("VERIFYING" in phases)
+            }
+        }
+        if (!File("/usr/bin/ntfscat").exists()) return
+        val part = File.createTempFile("ntfsp", ".img"); part.deleteOnExit()
+        RandomAccessFile(img, "r").use { r ->
+            RandomAccessFile(part, "rw").use { w ->
+                r.seek(1L shl 20)
+                val b = ByteArray(1 shl 20)
+                var left = 398L shl 20   // la partición NTFS: de 1 MiB hasta la UEFI:NTFS (último MiB)
+                while (left > 0) { val n = r.read(b, 0, minOf(b.size.toLong(), left).toInt()); if (n <= 0) break; w.write(b, 0, n); left -= n }
+            }
+        }
+        System.getenv("NTFS_WIN_DEBUG")?.let { img.copyTo(File(it), true) }
+        val expected = File(javaClass.getResource("/iso/win-mini.txt")!!.toURI()).readLines().filter { it.isNotBlank() }
+        for (line in expected) {
+            val (h, p) = line.split("  ", limit = 2)
+            val pr = ProcessBuilder("ntfscat", part.path, "/$p").start()
+            val got = pr.inputStream.readBytes()
+            val err = pr.errorStream.bufferedReader().readText()
+            assertEquals(0, pr.waitFor(), "$p: $err")
+            val hh = MessageDigest.getInstance("SHA-256").digest(got).joinToString("") { "%02x".format(it) }
+            assertEquals(h, hh, p)
+        }
+        val pw = ProcessBuilder("ntfscat", part.path, "/sources/install.wim").start()
+        val gotWim = pw.inputStream.readBytes(); pw.waitFor()
+        assertEquals(wimHash, MessageDigest.getInstance("SHA-256").digest(gotWim).joinToString("") { "%02x".format(it) }, "install.wim entero")
+        val (rcf, fix) = run("ntfsfix", "-n", part.path)
+        assertEquals(0, rcf, fix)
     }
 }
