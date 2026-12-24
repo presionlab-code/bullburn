@@ -112,7 +112,7 @@ class ProgressScreen(a: MainActivity) : Screen(a) {
         percent.text = "$pct%"
         percent.contentDescription = "$pct por ciento"
         bar.set(JobState.overall, animate)
-        title.text = when (ph) { Phase.PREPARING, Phase.ERASING -> "Preparando…"; Phase.VERIFYING -> "Comprobando…"; Phase.FINISHING -> "Terminando…"; else -> "Grabando…" }
+        title.text = when (ph) { Phase.PREPARING, Phase.ERASING -> if (JobState.detail.isNotEmpty()) "${JobState.detail}…" else "Preparando…"; Phase.VERIFYING -> "Comprobando…"; Phase.FINISHING -> "Terminando…"; else -> "Grabando…" }
         amount.text = if (ph == Phase.WRITING || ph == Phase.VERIFYING) {
             val sp = Fmt.speed(JobState.speed)
             "${Fmt.size(JobState.done)} de ${Fmt.size(JobState.total)}" + if (sp.isNotEmpty()) " · $sp" else ""

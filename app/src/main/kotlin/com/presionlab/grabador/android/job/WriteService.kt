@@ -66,8 +66,8 @@ class WriteService : Service() {
         var rows: List<Row> = emptyList()
         var err: Throwable? = null
         try {
-            rows = WriteJob.run(this, req, cancel) { phase, done, total, _ ->
-                JobState.progress(phase, done, total)
+            rows = WriteJob.run(this, req, cancel) { phase, done, total, text ->
+                JobState.progress(phase, done, total, text)
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastNotify > 1000) { lastNotify = now; nm().notify(ID, notification(req, (JobState.overall * 100).toInt(), true)) }
             }
@@ -119,6 +119,13 @@ class WriteService : Service() {
         sb.append("Imagen: ").append(req.imageName).append(", ").append(Fmt.size(req.writeBytes)).append(" a grabar\n")
         sb.append("Etapa: ").append(JobState.phase).append(", ").append(Fmt.size(JobState.done)).append(" de ").append(Fmt.size(JobState.total))
             .append(", a los ").append(Fmt.duration(JobState.elapsedMs)).append('\n')
+        if (err is com.presionlab.grabador.write.VerifyException) {
+            sb.append("Comprobación: ").append(err.badParts).append(" de ").append(err.totalParts).append(" partes no coinciden; primera diferencia en el byte ")
+                .append(err.firstBadByte).append(", última hasta el byte ").append(err.lastBadByte).append('\n')
+        }
+        if (err is com.presionlab.grabador.write.FakeCapacityException) {
+            sb.append("Capacidad: dice ").append(err.claimedBytes).append(" bytes, guarda como mucho ").append(err.realBytesAtMost).append('\n')
+        }
         var e = err; var depth = 0
         while (e != null && depth < 4) { sb.append(if (depth == 0) "Error: " else "Causa: ").append(e.javaClass.simpleName).append(": ").append(e.message).append('\n'); e = e.cause; depth++ }
         err?.stackTrace?.take(8)?.forEach { sb.append("  en ").append(it.toString()).append('\n') }

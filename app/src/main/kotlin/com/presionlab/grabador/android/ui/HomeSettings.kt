@@ -159,7 +159,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
 
         val by = ui.row(6f, ui.text("by", 12f, 400, p.text2), PresionLabLogo.view(a, ui, 20f))
         val about = ui.col(10f,
-            ui.row(12f, bullburnLogo(ui, 44f), ui.col(4f, ui.text("Bullburn · versión 0.2", 16f, 700), by)),
+            ui.row(12f, bullburnLogo(ui, 44f), ui.col(4f, ui.text("Bullburn · versión 0.3", 16f, 700), by)),
             ui.text("Código abierto bajo la licencia GPLv3. Se basa en ideas de Rufus, balenaEtcher, Win32 Disk Imager, EtchDroid, wimlib, dmg2img y LZFSE. Fuente Geist (OFL).", 13f, 400, p.text2, 1.25f))
         ui.pad(about, 16f); about.background = ui.card()
 

@@ -28,6 +28,7 @@ import com.presionlab.grabador.io.UserFacingException
 import com.presionlab.grabador.mac.BootScanner
 import com.presionlab.grabador.mac.DmgImage
 import com.presionlab.grabador.windows.WindowsWriter
+import com.presionlab.grabador.write.CapacityCheck
 import com.presionlab.grabador.write.RawWriter
 import java.io.InputStream
 import java.security.MessageDigest
@@ -49,12 +50,15 @@ object WriteJob {
             try {
                 val disk = open.disk
                 lastDiskDiag = { disk.diagnostics() }
+                // Antes de grabar: ¿guarda de verdad lo que dice? (memorias de capacidad falsa)
+                CapacityCheck.run(disk, cancel, progress)
                 val rows = ArrayList<Row>()
                 when (r.module) {
                     Module.WINDOWS -> {
                         val info = WindowsWriter.inspect(src)
                         WindowsWriter.write(info, disk, cancel, progress, r.verify)
                         rows.add(check(r.verify))
+                        rows.add(capacityRow)
                         rows.add(if (info.hasUefi) Row("Arranque", "UEFI y Secure Boot") else Row("Arranque", "Sin UEFI: puede no arrancar", Row.BAD))
                         if (info.label.isNotBlank()) rows.add(Row("Nombre de la memoria", info.label.take(11).uppercase()))
                     }
@@ -62,6 +66,7 @@ object WriteJob {
                         val sha = MessageDigest.getInstance("SHA-256")
                         RawWriter.write(SourceInput(src), src.size, disk, cancel, progress, r.verify) { b, n -> sha.update(b, 0, n) }
                         rows.add(check(r.verify))
+                        rows.add(capacityRow)
                         rows.add(Row("Grabado", Fmt.size(src.size)))
                         rows.add(Row("SHA-256 de la imagen", hex(sha.digest())))
                     }
@@ -72,6 +77,7 @@ object WriteJob {
                             RawWriter.write(input, dmg.outputSize, disk, cancel, progress, r.verify) { b, n -> scan.feed(b, n) }
                         }
                         rows.add(check(r.verify))
+                        rows.add(capacityRow)
                         rows.add(when {
                             scan.foundBootEfi -> Row("Arranque", "Tiene boot.efi", Row.GOOD)
                             scan.foundPkgName -> Row("Arranque", "Solo trae un .pkg: no arranca", Row.BAD)
@@ -96,6 +102,9 @@ object WriteJob {
     private fun disk0(o: com.presionlab.grabador.android.usb.OpenStick): String = try { o.disk.diagnostics() } catch (e: Exception) { "" }
 
     private fun check(verify: Boolean) = if (verify) Row("Comprobación", "Todo coincide", Row.GOOD) else Row("Comprobación", "No se comprobó")
+
+    /** Fila que dice que la capacidad de la memoria es real. */
+    val capacityRow get() = Row("Capacidad", "Es real", Row.GOOD)
 
     private fun hex(b: ByteArray): String {
         val sb = StringBuilder(b.size * 2)

@@ -26,53 +26,68 @@ import com.presionlab.grabador.io.UserFacingException
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.zip.CRC32
 
 /**
- * Envuelve un disco y recuerda todo lo que se escribe (dónde y en qué orden),
- * con su SHA-256. Después [verify] lee lo mismo de la memoria y compara.
- * Es la misma idea que la verificación de balenaEtcher.
+ * Envuelve un disco y recuerda cada escritura (dónde, cuántos bloques y su CRC32).
+ * Después [verify] lee lo mismo de la memoria y compara pedazo por pedazo, así se
+ * sabe dónde está la primera diferencia y cuántas hay. Es la misma idea que la
+ * verificación de balenaEtcher.
  */
 class VerifyingDevice(private val dev: BlockDevice) : BlockDevice by dev {
     private val digest = MessageDigest.getInstance("SHA-256")
-    private val extents = ArrayList<LongArray>() // [lba, count]
+    private var lbas = LongArray(1024)
+    private var counts = IntArray(1024)
+    private var crcs = IntArray(1024)
+    private var n = 0
     var bytesWritten = 0L; private set
 
     override fun write(lba: Long, buf: ByteArray, off: Int, count: Int) {
         dev.write(lba, buf, off, count)
         digest.update(buf, off, count * dev.blockSize)
         bytesWritten += count.toLong() * dev.blockSize
-        val last = extents.lastOrNull()
-        if (last != null && last[0] + last[1] == lba) last[1] += count.toLong() else extents.add(longArrayOf(lba, count.toLong()))
+        if (n == lbas.size) {
+            lbas = lbas.copyOf(n * 2); counts = counts.copyOf(n * 2); crcs = crcs.copyOf(n * 2)
+        }
+        val c = CRC32(); c.update(buf, off, count * dev.blockSize)
+        lbas[n] = lba; counts[n] = count; crcs[n] = c.value.toInt(); n++
     }
 
-    /** Lee de vuelta todo lo escrito y compara. Lanza un error si algo no coincide. */
-    fun verify(cancel: CancelToken, progress: ProgressListener, chunkBytes: Int = 1 shl 20) {
-        val expected = digest.clone() as MessageDigest
-        val wanted = expected.digest()
-        val check = MessageDigest.getInstance("SHA-256")
+    /** Lee de vuelta todo lo escrito y compara. Lanza un error que dice dónde y cuánto no coincide. */
+    fun verify(cancel: CancelToken, progress: ProgressListener) {
         val bs = dev.blockSize
-        val buf = ByteArray(maxOf(bs, chunkBytes / bs * bs))
+        var buf = ByteArray(maxOf(bs, dev.maxTransferBytes / bs * bs))
         var done = 0L
-        for (e in extents) {
-            var lba = e[0]
-            var left = e[1]
-            while (left > 0) {
-                cancel.check()
-                val n = minOf(left, (buf.size / bs).toLong()).toInt()
-                BlockIo.readBytes(dev, lba * bs, buf, 0, n * bs)
-                check.update(buf, 0, n * bs)
-                lba += n; left -= n
-                done += n.toLong() * bs
-                progress.onProgress(Phase.VERIFYING, done, bytesWritten, "")
+        var bad = 0
+        var badBytes = 0L
+        var firstBad = -1L
+        var lastBad = -1L
+        for (i in 0 until n) {
+            cancel.check()
+            val len = counts[i] * bs
+            if (buf.size < len) buf = ByteArray(len)
+            BlockIo.readBytes(dev, lbas[i] * bs, buf, 0, len)
+            val c = CRC32(); c.update(buf, 0, len)
+            if (c.value.toInt() != crcs[i]) {
+                bad++; badBytes += len
+                if (firstBad < 0) firstBad = lbas[i] * bs
+                lastBad = lbas[i] * bs + len
             }
+            done += len.toLong()
+            progress.onProgress(Phase.VERIFYING, done, bytesWritten, "")
         }
-        if (!MessageDigest.isEqual(wanted, check.digest())) {
-            throw UserFacingException("La verificación falló: lo que quedó en la memoria no es igual a la imagen. Prueba otra memoria u otro cable OTG.")
-        }
+        if (bad > 0) throw VerifyException(firstBad, lastBad, bad, n, badBytes)
     }
 
     fun sha256Hex(): String = (digest.clone() as MessageDigest).digest().joinToString("") { "%02x".format(it) }
 }
+
+/** La comprobación encontró diferencias. Guarda dónde están para el registro. */
+class VerifyException(val firstBadByte: Long, val lastBadByte: Long, val badParts: Int, val totalParts: Int, val badBytes: Long) :
+    UserFacingException(
+        "La comprobación falló: lo que quedó en la memoria no es igual a lo que se grabó. " +
+            "No coinciden $badParts de $totalParts partes (${RawWriter.human(badBytes)}); la primera diferencia está a los ${RawWriter.human(firstBadByte)} del inicio. " +
+            "Suele pasar con memorias dañadas o falsas. Prueba con otra memoria de una marca conocida.")
 
 /** Escritura cruda bloque a bloque, como balenaEtcher y Win32 Disk Imager. */
 object RawWriter {
@@ -139,6 +154,6 @@ object RawWriter {
         val u = arrayOf("B", "KB", "MB", "GB", "TB")
         var v = b.toDouble(); var i = 0
         while (v >= 1000 && i < u.size - 1) { v /= 1000; i++ }
-        return if (i == 0) "$b B" else String.format(java.util.Locale.US, "%.1f %s", v, u[i])
+        return if (i == 0) "$b B" else String.format(java.util.Locale("es"), "%.1f %s", v, u[i]).replace(",0 ", " ")
     }
 }

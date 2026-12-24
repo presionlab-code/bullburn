@@ -38,4 +38,4 @@ class CancelToken {
 }
 
 /** Problema que se le explica a la persona tal cual. */
-class UserFacingException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class UserFacingException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

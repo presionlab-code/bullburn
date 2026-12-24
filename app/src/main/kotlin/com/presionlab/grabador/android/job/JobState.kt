@@ -53,6 +53,8 @@ object JobState {
     @Volatile var phase = Phase.PREPARING; private set
     @Volatile var done = 0L; private set
     @Volatile var total = 0L; private set
+    /** Texto de la etapa, como "Revisando la capacidad real". */
+    @Volatile var detail = ""; private set
     @Volatile var startedAt = 0L; private set
     @Volatile var finishedAt = 0L; private set
     @Volatile var message: String? = null; private set
@@ -81,14 +83,15 @@ object JobState {
         request = r
         cancel = CancelToken()
         status = Status.RUNNING
-        phase = Phase.PREPARING; done = 0; total = 0; speed = 0.0
+        phase = Phase.PREPARING; done = 0; total = 0; speed = 0.0; detail = ""
         startedAt = SystemClock.elapsedRealtime(); finishedAt = 0
         phaseStartAt = startedAt; phaseStartDone = 0
         message = null; rows = emptyList(); resultSeen = false; diag = null
         post(true)
     }
 
-    fun progress(p: Phase, d: Long, t: Long) {
+    fun progress(p: Phase, d: Long, t: Long, text: String = "") {
+        detail = text
         val now = SystemClock.elapsedRealtime()
         if (p != phase) { phase = p; phaseStartAt = now; phaseStartDone = d; speed = 0.0 }
         done = d; total = t
