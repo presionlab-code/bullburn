@@ -27,6 +27,7 @@ import java.io.ByteArrayInputStream
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -48,6 +49,23 @@ class FlakyTransport(private val inner: FakeUsbStick, private val failOutAt: Set
     override fun clearHalt(inEndpoint: Boolean) = true
     override fun isAttached() = outs < goneAfter
     override fun reopen(): Boolean { reopened++; return true }
+}
+
+/** Memoria que detiene la salida de datos de vez en cuando, como la Maxell de la prueba real. */
+class StallingTransport(private val inner: FakeUsbStick, private val stallAtData: Set<Int>) : BulkTransport {
+    var dataOuts = 0
+    var dataAfterStall = 0
+    private var stalled = false
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        if (len != 31) {
+            dataOuts++
+            if (stalled) dataAfterStall++ // mandar datos tras un STALL sin leer el CSW está mal
+            if (dataOuts in stallAtData) { inner.stallOut(); stalled = true; return -1 }
+        } else stalled = false
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int { stalled = false; return inner.bulkIn(buf, off, len, timeoutMs) }
+    override fun clearHalt(inEndpoint: Boolean) = true
 }
 
 /** Memoria que se "cae" del bus una vez y vuelve (como la que se reinició en la prueba real). */
@@ -93,7 +111,7 @@ class UsbRecoveryTest {
         val e = assertFailsWith<StickGoneException> {
             RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
         }
-        assertTrue(e.message!!.contains("desconectó"))
+        assertTrue(e.message!!.contains("se apagó"))
     }
 
     @Test
@@ -108,5 +126,19 @@ class UsbRecoveryTest {
         assertContentEquals(img, disk.copyOf(img.size))
         assertTrue(t.reattached == 1)
         assertTrue(dev.limitBytes < 120 * 1024, "debió bajar el tamaño de cada envío")
+    }
+
+    @Test
+    fun dataStallReadsTheStatusInsteadOfResending() {
+        val disk = ByteArray(8 shl 20)
+        val t = StallingTransport(FakeUsbStick(disk, notReadyTimes = 0), setOf(5, 40, 41, 77))
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(11).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertEquals(0, t.dataAfterStall, "tras un STALL no se deben mandar más datos")
+        assertTrue(dev.diagnostics().contains("leer el estado"), dev.diagnostics())
     }
 }

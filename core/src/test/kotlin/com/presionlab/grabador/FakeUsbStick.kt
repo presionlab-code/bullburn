@@ -59,6 +59,13 @@ class FakeUsbStick(val disk: ByteArray, val blockSize: Int = 512, val notReadyTi
         }
     }
 
+    /** La memoria detiene la salida a mitad de los datos (STALL): el comando falla con "no lista". */
+    fun stallOut() {
+        expectOut = 0; outBuf = null
+        sense = intArrayOf(2, 4, 1)
+        pendingCsw = csw(1)
+    }
+
     private fun data(d: ByteArray) { inData = d; inPos = 0; pendingCsw = csw(0) }
 
     private fun csw(status: Int): ByteArray {

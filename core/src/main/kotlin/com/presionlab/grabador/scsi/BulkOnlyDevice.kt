@@ -132,8 +132,9 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         cbw[13] = lun.toByte()
         cbw[14] = cb.size.toByte()
         System.arraycopy(cb, 0, cbw, 15, cb.size)
-        transferOut(cbw, 0, 31, timeoutMs, "CBW")
+        sendCbw(timeoutMs)
 
+        var sentAll = true
         if (dataLen > 0 && data != null) {
             if (dataIn) {
                 val n = transferIn(data, dataOff, dataLen, timeoutMs, allowShort = true)
@@ -142,10 +143,12 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                     io.clearHalt(true)
                 }
             } else {
-                transferOut(data, dataOff, dataLen, timeoutMs, "datos")
+                sentAll = sendData(data, dataOff, dataLen, timeoutMs)
             }
         }
-        return readCsw(t, timeoutMs)
+        val st = readCsw(t, timeoutMs)
+        // Si la memoria cortó los datos pero dice que todo bien, igual se trata como fallo.
+        return if (!sentAll && st == 0) 1 else st
     }
 
     private fun readCsw(expectedTag: Int, timeoutMs: Int): Int {
@@ -171,27 +174,43 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         return status
     }
 
-    private fun transferOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int, what: String) {
+    /** Envía el CBW. Si el extremo está detenido, hace el reinicio de Bulk-Only y prueba una vez más. */
+    private fun sendCbw(timeoutMs: Int) {
+        for (attempt in 0 until 2) {
+            val t0 = now()
+            val n = io.bulkOut(cbw, 0, 31, timeoutMs)
+            if (n == 31) return
+            val took = now() - t0
+            note("envío CBW devolvió $n tras $took ms")
+            io.resetRecovery()
+            if (took >= timeoutMs - 500) throw IOException("Falló el envío por USB (CBW, la memoria no respondió en ${took / 1000} s)")
+        }
+        throw IOException("Falló el envío por USB (CBW, error inmediato)")
+    }
+
+    /**
+     * Envía los datos de un comando. Si la memoria detiene el extremo (STALL), la norma
+     * Bulk-Only (6.7.3) dice: limpiar el halt y leer el CSW, sin volver a mandar los datos.
+     * Devuelve false en ese caso; el CSW dirá que el comando falló y por qué.
+     */
+    private fun sendData(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Boolean {
         var done = 0
-        var halted = false
         while (done < len) {
             val t0 = now()
             val n = io.bulkOut(buf, off + done, len - done, timeoutMs)
             if (n <= 0) {
                 val took = now() - t0
-                note("envío $what devolvió $n tras $took ms ($done de $len bytes enviados)")
-                // Un extremo detenido (STALL) se limpia y se prueba una vez más, como hace el kernel.
-                if (!halted && done == 0 && took < timeoutMs / 2) {
-                    halted = true
-                    note("limpiar halt de salida: ${io.clearHalt(false)}")
-                    continue
+                note("envío datos devolvió $n tras $took ms ($done de $len bytes enviados)")
+                if (took >= timeoutMs - 500) {
+                    io.resetRecovery()
+                    throw IOException("Falló el envío por USB (datos, la memoria no respondió en ${took / 1000} s)")
                 }
-                io.resetRecovery()
-                val why = if (took >= timeoutMs - 500) "la memoria no respondió en ${took / 1000} s" else "error inmediato"
-                throw IOException("Falló el envío por USB ($what, $why)")
+                note("limpiar halt de salida: ${io.clearHalt(false)}; leer el estado del comando")
+                return false
             }
             done += n
         }
+        return true
     }
 
     private fun transferIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int, allowShort: Boolean): Int {
