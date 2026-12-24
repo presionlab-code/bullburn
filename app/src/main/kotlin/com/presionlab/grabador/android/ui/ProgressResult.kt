@@ -118,7 +118,12 @@ class ProgressScreen(a: MainActivity) : Screen(a) {
             "${Fmt.size(JobState.done)} de ${Fmt.size(JobState.total)}" + if (sp.isNotEmpty()) " · $sp" else ""
         } else ""
         val rem = JobState.remainingMs
-        remaining.text = if (rem >= 0) Fmt.remaining(rem) else " "
+        remaining.text = when {
+            JobState.notice.isNotEmpty() -> "${JobState.notice}…"
+            rem >= 0 -> Fmt.remaining(rem)
+            else -> " "
+        }
+        remaining.setTextColor(if (JobState.notice.isNotEmpty()) p.accent else p.text2)
         for (i in stepIcons.indices) {
             val state = when { i < cur -> 0; i == cur -> 1; else -> 2 }
             stepValues[i].text = when (state) { 0 -> "Listo"; 1 -> if ((i == 1 || i == 2) && JobState.total > 0) "${(frac * 100).toInt()}%" else "…"; else -> "Después" }

@@ -50,6 +50,21 @@ class FlakyTransport(private val inner: FakeUsbStick, private val failOutAt: Set
     override fun reopen(): Boolean { reopened++; return true }
 }
 
+/** Memoria que se "cae" del bus una vez y vuelve (como la que se reinició en la prueba real). */
+class DropOutTransport(private val inner: FakeUsbStick, private val dropAtCbw: Int) : BulkTransport {
+    var cbws = 0
+    var present = true
+    var reattached = 0
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        if (!present) return -1
+        if (len == 31) { cbws++; if (cbws == dropAtCbw) { present = false; return -1 } }
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = if (present) inner.bulkIn(buf, off, len, timeoutMs) else -1
+    override fun isAttached() = present
+    override fun reattach(waitMs: Long): Boolean { present = true; reattached++; return true }
+}
+
 class UsbRecoveryTest {
     private val quiet = ProgressListener { _, _, _, _ -> }
 
@@ -79,5 +94,19 @@ class UsbRecoveryTest {
             RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
         }
         assertTrue(e.message!!.contains("desconectó"))
+    }
+
+    @Test
+    fun continuesWhenTheStickComesBack() {
+        val disk = ByteArray(8 shl 20)
+        val t = DropOutTransport(FakeUsbStick(disk, notReadyTimes = 0), dropAtCbw = 30)
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(9).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertTrue(t.reattached == 1)
+        assertTrue(dev.limitBytes < 120 * 1024, "debió bajar el tamaño de cada envío")
     }
 }

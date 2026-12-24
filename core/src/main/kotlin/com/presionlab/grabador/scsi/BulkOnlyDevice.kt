@@ -39,6 +39,11 @@ interface BulkTransport {
     fun isAttached(): Boolean = true
     /** Cierra y vuelve a abrir la conexión con la memoria; true si funcionó. */
     fun reopen(): Boolean = false
+    /**
+     * La memoria desapareció del sistema: espera hasta [waitMs] a que vuelva a aparecer
+     * (la misma memoria, que se reinició) y se conecta de nuevo. true si lo logró.
+     */
+    fun reattach(waitMs: Long): Boolean = false
     /** Datos técnicos de la conexión para el registro de diagnóstico. */
     fun describe(): String = ""
 }
@@ -65,8 +70,15 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     override var blockCount: Long = 0; private set
     var inquiry: InquiryInfo = InquiryInfo("", "", "", true); private set
 
-    /** Límite por comando: 120 KiB como el valor seguro del kernel Linux (240 sectores). */
-    override val maxTransferBytes: Int get() = 120 * 1024
+    /**
+     * Límite por comando: 120 KiB como el valor seguro del kernel Linux (240 sectores).
+     * Si la memoria se traba, se baja hasta 32 KiB para tratarla con más cuidado.
+     */
+    @Volatile var limitBytes = 120 * 1024; private set
+    override val maxTransferBytes: Int get() = limitBytes
+
+    /** Avisos para la pantalla mientras se recupera la memoria (por ejemplo "Reconectando la memoria"). */
+    @Volatile var onStatus: ((String) -> Unit)? = null
 
     /** Prepara la memoria: identificación, espera a que esté lista y lee la capacidad. */
     fun init() {
@@ -276,27 +288,65 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         }
         lastLba = lba
         var attempt = 0
+        var reattached = 0
         while (true) {
             try {
                 checked(if (write) "WRITE" else "READ", cb, buf, off, len, !write, 30000)
+                if (attempt > 0) onStatus?.invoke("")
                 return
             } catch (e: IOException) {
                 if (e is StickGoneException) throw e
                 attempt++
                 retries++
                 note("${if (write) "WRITE" else "READ"} bloque $lba x$count falló (intento $attempt): ${e.message}")
+                onStatus?.invoke("La memoria dejó de responder; reintentando")
                 if (!io.isAttached()) {
-                    note("la memoria ya no aparece conectada")
-                    throw StickGoneException("La memoria se desconectó a mitad de la grabación. Puede que se haya movido el conector o que el teléfono le cortó la corriente.")
+                    note("la memoria ya no aparece conectada; esperando a que vuelva")
+                    onStatus?.invoke("Reconectando la memoria")
+                    if (reattached < 2 && io.reattach(60_000)) {
+                        reattached++
+                        note("la memoria volvió a conectarse")
+                        try { reinitAfterReattach() } catch (x: IOException) { note("no se pudo preparar de nuevo: ${x.message}"); throw gone() }
+                    } else {
+                        throw gone()
+                    }
+                } else {
+                    if (attempt >= MAX_ATTEMPTS) throw e
+                    // Error pasajero (memoria lenta, caliente o que se reinició): esperar, reabrir y
+                    // comprobar que vuelve a estar lista antes de repetir el mismo bloque.
+                    try { Thread.sleep(BACKOFF_MS[minOf(attempt - 1, BACKOFF_MS.size - 1)]) } catch (_: InterruptedException) { throw e }
+                    if (attempt >= 2) note("reabrir la conexión: ${io.reopen()}")
+                    recoverReady()
                 }
-                if (attempt >= MAX_ATTEMPTS) throw e
-                // Error pasajero (cable, memoria lenta o que se reinició): esperar, reabrir y comprobar
-                // que vuelve a estar lista antes de repetir el mismo bloque.
-                try { Thread.sleep(BACKOFF_MS[minOf(attempt - 1, BACKOFF_MS.size - 1)]) } catch (_: InterruptedException) { throw e }
-                if (attempt >= 2) note("reabrir la conexión: ${io.reopen()}")
-                recoverReady()
+                // A partir de ahora, pedazos más chicos: algunas memorias se traban con envíos grandes.
+                if (limitBytes > 32 * 1024) {
+                    limitBytes = maxOf(32 * 1024, limitBytes / 2 / blockSize * blockSize)
+                    note("bajo el tamaño de cada envío a ${limitBytes / 1024} KiB")
+                }
+                if (len > limitBytes) {
+                    val step = limitBytes / blockSize
+                    var done = 0
+                    while (done < count) {
+                        val n = minOf(step, count - done)
+                        rw(write, lba + done, buf, off + done * blockSize, n)
+                        done += n
+                    }
+                    onStatus?.invoke("")
+                    return
+                }
             }
         }
+    }
+
+    private fun gone() = StickGoneException("La memoria dejó de responder y se apagó a mitad de la grabación, y no volvió a conectarse. Pasa con memorias defectuosas, que se calientan o que piden más corriente de la que da el teléfono. Prueba con otra memoria de una marca conocida.")
+
+    /** La memoria volvió tras desaparecer: identificarla de nuevo y revisar que sea la misma. */
+    private fun reinitAfterReattach() {
+        val before = blockCount
+        inquiry = inquiry()
+        waitReady()
+        readCapacity()
+        if (blockCount != before) throw IOException("volvió con otro tamaño ($blockCount en vez de $before bloques)")
     }
 
     /** Tras un error, espera a que la memoria vuelva a responder. Si no responde, el siguiente intento lo dirá. */

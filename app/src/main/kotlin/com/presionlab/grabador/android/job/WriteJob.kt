@@ -46,10 +46,11 @@ object WriteJob {
         val src = UriImage.open(ctx, r.uri)
         try {
             lastDiskDiag = null
-            val open = stick.open(manager)
+            val open = stick.open(manager, ctx)
             try {
                 val disk = open.disk
                 lastDiskDiag = { disk.diagnostics() }
+                disk.onStatus = { JobState.notice(it) }
                 // Antes de grabar: ¿guarda de verdad lo que dice? (memorias de capacidad falsa)
                 CapacityCheck.run(disk, cancel, progress)
                 val rows = ArrayList<Row>()

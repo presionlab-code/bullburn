@@ -31,9 +31,11 @@ import java.io.IOException
 
 /** Una memoria USB conectada por OTG que habla Bulk-Only (clase 8, subclase 6, protocolo 0x50). */
 class UsbStick(val device: UsbDevice, val iface: UsbInterface, private val inEp: UsbEndpoint, private val outEp: UsbEndpoint) {
+    val inEndpoint: UsbEndpoint get() = inEp
+    val outEndpoint: UsbEndpoint get() = outEp
 
     /** Abre la memoria y devuelve el disco listo. Necesita permiso de USB. */
-    fun open(manager: UsbManager): OpenStick {
+    fun open(manager: UsbManager, context: android.content.Context? = null): OpenStick {
         val conn = manager.openDevice(device) ?: throw IOException("Android no dejó abrir la memoria. Desconéctala y vuelve a conectarla.")
         // force=true suelta la memoria del sistema si Android la tenía montada.
         if (!conn.claimInterface(iface, true)) {
@@ -41,6 +43,7 @@ class UsbStick(val device: UsbDevice, val iface: UsbInterface, private val inEp:
             throw IOException("No se pudo tomar la memoria. Cierra otras apps que la usen y vuelve a conectarla.")
         }
         val transport = AndroidBulkTransport(manager, device, conn, iface, inEp, outEp)
+        transport.context = context?.applicationContext
         val disk = BulkOnlyDevice(transport)
         try {
             disk.init()
@@ -82,12 +85,14 @@ class OpenStick(private val transport: AndroidBulkTransport, val disk: BulkOnlyD
 /** Transferencias bulk por la API USB Host de Android (sin root). */
 class AndroidBulkTransport(
     private val manager: UsbManager,
-    private val device: UsbDevice,
+    @Volatile private var device: UsbDevice,
     @Volatile private var conn: UsbDeviceConnection,
-    private val iface: UsbInterface,
-    private val inEp: UsbEndpoint,
-    private val outEp: UsbEndpoint,
+    @Volatile private var iface: UsbInterface,
+    @Volatile private var inEp: UsbEndpoint,
+    @Volatile private var outEp: UsbEndpoint,
 ) : BulkTransport, Closeable {
+    /** Para pedir permiso de nuevo si la memoria vuelve con otro nombre. */
+    var context: android.content.Context? = null
     // Antes de Android 9 bulkTransfer acepta como máximo 16 KiB por llamada y no tiene offset.
     private val maxChunk = if (Build.VERSION.SDK_INT >= 28) 1 shl 20 else 16384
 
@@ -119,6 +124,36 @@ class AndroidBulkTransport(
         if (!c.claimInterface(iface, true)) { c.close(); return false }
         conn = c
         return true
+    }
+
+    override fun reattach(waitMs: Long): Boolean {
+        val vid = device.vendorId
+        val pid = device.productId
+        val oldName = device.deviceName
+        try { conn.releaseInterface(iface) } catch (_: Exception) {}
+        try { conn.close() } catch (_: Exception) {}
+        val end = android.os.SystemClock.elapsedRealtime() + waitMs
+        var asked = false
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            val again = try { UsbStick.find(manager) } catch (e: Exception) { emptyList() }
+                .firstOrNull { it.device.vendorId == vid && it.device.productId == pid }
+            if (again != null) {
+                if (!manager.hasPermission(again.device)) {
+                    // Volvió como un dispositivo nuevo: Android pide permiso otra vez (una sola vez).
+                    val ctx = context
+                    if (!asked && ctx != null) { asked = true; try { UsbPermission.request(ctx, again.device) {} } catch (_: Exception) {} }
+                } else {
+                    val c = try { manager.openDevice(again.device) } catch (e: Exception) { null }
+                    if (c != null && c.claimInterface(again.iface, true)) {
+                        device = again.device; conn = c; iface = again.iface; inEp = again.inEndpoint; outEp = again.outEndpoint
+                        return true
+                    }
+                    c?.close()
+                }
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) { return false }
+        }
+        return false
     }
 
     override fun describe(): String {

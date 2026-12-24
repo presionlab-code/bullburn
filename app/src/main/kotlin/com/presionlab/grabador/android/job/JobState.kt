@@ -53,6 +53,10 @@ object JobState {
     @Volatile var phase = Phase.PREPARING; private set
     @Volatile var done = 0L; private set
     @Volatile var total = 0L; private set
+    /** Aviso pasajero, como "Reconectando la memoria". Vacío si no hay. */
+    @Volatile var notice = ""; private set
+    fun notice(text: String) { if (text != notice) { notice = text; post(true) } }
+
     /** Texto de la etapa, como "Revisando la capacidad real". */
     @Volatile var detail = ""; private set
     @Volatile var startedAt = 0L; private set
@@ -83,7 +87,7 @@ object JobState {
         request = r
         cancel = CancelToken()
         status = Status.RUNNING
-        phase = Phase.PREPARING; done = 0; total = 0; speed = 0.0; detail = ""
+        phase = Phase.PREPARING; done = 0; total = 0; speed = 0.0; detail = ""; notice = ""
         startedAt = SystemClock.elapsedRealtime(); finishedAt = 0
         phaseStartAt = startedAt; phaseStartDone = 0
         message = null; rows = emptyList(); resultSeen = false; diag = null
