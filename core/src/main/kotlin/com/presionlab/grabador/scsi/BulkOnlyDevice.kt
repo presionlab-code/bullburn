@@ -91,6 +91,12 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     private val started = System.nanoTime()
     private val events = ArrayDeque<String>()
     var commands = 0L; private set
+    // Cuánto tarda cada comando: sirve para ver si la memoria se iba poniendo lenta antes de fallar.
+    private val recent = ArrayDeque<String>()
+    private var slow1s = 0
+    private var slow5s = 0
+    private var maxMs = 0L
+    private var totalMs = 0L
     var retries = 0; private set
     private var lastLba = -1L
 
@@ -109,7 +115,11 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         sb.append("Memoria: ").append(inquiry.label).append(" rev ").append(inquiry.revision)
             .append(", ").append(blockCount).append(" bloques de ").append(blockSize).append(" bytes\n")
         val d = io.describe(); if (d.isNotEmpty()) sb.append("Conexión: ").append(d).append('\n')
-        sb.append("Comandos: ").append(commands).append(", reintentos: ").append(retries).append(", último bloque: ").append(lastLba).append('\n')
+        sb.append("Comandos: ").append(commands).append(", reintentos: ").append(retries).append(", último bloque: ").append(lastLba)
+            .append(", envío actual: ").append(limitBytes / 1024).append(" KiB\n")
+        sb.append("Tiempos: promedio ").append(if (commands > 0) totalMs / commands else 0).append(" ms, máximo ").append(maxMs)
+            .append(" ms, más de 1 s: ").append(slow1s).append(", más de 5 s: ").append(slow5s).append('\n')
+        synchronized(events) { if (recent.isNotEmpty()) { sb.append("Últimos comandos:\n"); for (r in recent) sb.append("  ").append(r).append('\n') } }
         synchronized(events) { for (e in events) sb.append(e).append('\n') }
         return sb.toString()
     }
@@ -310,7 +320,9 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         var reattached = 0
         while (true) {
             try {
+                val t0 = now()
                 checked(if (write) "WRITE" else "READ", cb, buf, off, len, !write, 30000)
+                track(write, lba, count, now() - t0)
                 if (attempt > 0) onStatus?.invoke("")
                 return
             } catch (e: IOException) {
@@ -355,6 +367,18 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                 }
             }
         }
+    }
+
+    private fun track(write: Boolean, lba: Long, count: Int, ms: Long) {
+        totalMs += ms
+        if (ms > maxMs) maxMs = ms
+        if (ms > 1000) slow1s++
+        if (ms > 5000) slow5s++
+        synchronized(events) {
+            recent.addLast("[${now()} ms] ${if (write) "W" else "R"} $lba x$count ${ms} ms")
+            while (recent.size > 20) recent.removeFirst()
+        }
+        if (ms > 1000) note("${if (write) "WRITE" else "READ"} bloque $lba tardó $ms ms")
     }
 
     private fun gone() = StickGoneException("La memoria dejó de responder y se apagó a mitad de la grabación, y no volvió a conectarse. Pasa con memorias defectuosas, que se calientan o que piden más corriente de la que da el teléfono. Prueba con otra memoria de una marca conocida.")
