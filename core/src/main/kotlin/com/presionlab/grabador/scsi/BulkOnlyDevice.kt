@@ -42,8 +42,10 @@ interface BulkTransport {
     /**
      * La memoria desapareció del sistema: espera hasta [waitMs] a que vuelva a aparecer
      * (la misma memoria, que se reinició) y se conecta de nuevo. true si lo logró.
+     * Con [mustReplug], la memoria sigue conectada pero trabada: espera a que la persona
+     * la desconecte y la vuelva a conectar.
      */
-    fun reattach(waitMs: Long): Boolean = false
+    fun reattach(waitMs: Long, mustReplug: Boolean = false): Boolean = false
     /** Datos técnicos de la conexión para el registro de diagnóstico. */
     fun describe(): String = ""
 }
@@ -333,16 +335,29 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                 onStatus?.invoke("La memoria dejó de responder; reintentando")
                 if (!io.isAttached()) {
                     note("la memoria ya no aparece conectada; esperando a que vuelva")
-                    onStatus?.invoke("Reconectando la memoria")
-                    if (reattached < 2 && io.reattach(60_000)) {
+                    onStatus?.invoke("La memoria se desconectó: vuelve a conectarla para seguir")
+                    if (reattached < 4 && io.reattach(180_000)) {
                         reattached++
                         note("la memoria volvió a conectarse")
                         try { reinitAfterReattach() } catch (x: IOException) { note("no se pudo preparar de nuevo: ${x.message}"); throw gone() }
                     } else {
                         throw gone()
                     }
+                } else if (attempt >= STUCK_ATTEMPTS) {
+                    // Sigue conectada pero no responde a nada: está trabada. Android no deja reiniciar
+                    // el puerto USB (la computadora sí lo hace sola), así que se le pide a la persona.
+                    note("la memoria está trabada; se pide desconectarla y volver a conectarla")
+                    onStatus?.invoke("La memoria se trabó: desconéctala y vuelve a conectarla para seguir")
+                    if (reattached < 4 && io.reattach(180_000, mustReplug = true)) {
+                        reattached++
+                        attempt = 0
+                        note("la memoria volvió a conectarse")
+                        onStatus?.invoke("Siguiendo donde iba")
+                        try { reinitAfterReattach() } catch (x: IOException) { note("no se pudo preparar de nuevo: ${x.message}"); throw gone() }
+                    } else {
+                        throw IOException("La memoria se trabó y no se volvió a conectar a tiempo", e)
+                    }
                 } else {
-                    if (attempt >= MAX_ATTEMPTS) throw e
                     // Error pasajero (memoria lenta, caliente o que se reinició): esperar, reabrir y
                     // comprobar que vuelve a estar lista antes de repetir el mismo bloque.
                     try { Thread.sleep(BACKOFF_MS[minOf(attempt - 1, BACKOFF_MS.size - 1)]) } catch (_: InterruptedException) { throw e }
@@ -414,7 +429,7 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     override fun close() {}
 
     companion object {
-        private const val MAX_ATTEMPTS = 6
+        private const val STUCK_ATTEMPTS = 4
         private val BACKOFF_MS = longArrayOf(300, 1000, 2000, 4000, 8000)
         const val CBW_SIGNATURE = 0x43425355
         const val CSW_SIGNATURE = 0x53425355

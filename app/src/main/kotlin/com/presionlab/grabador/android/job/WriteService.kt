@@ -53,6 +53,7 @@ class WriteService : Service() {
         goForeground(notification(req, 0, true))
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bullburn:grabar").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        JobState.noticeHook = { nm().notify(ID, notification(req, (JobState.overall * 100).toInt(), true)) }
         val t = Thread({ work(req) }, "bullburn-grabar")
         worker = t
         t.start()
@@ -89,6 +90,7 @@ class WriteService : Service() {
             err = e
         }
         if (status == JobState.Status.FAILED) JobState.diag = report(req, err)
+        JobState.noticeHook = null
         JobState.finish(status, msg, rows)
         val done = builder()
             .setSmallIcon(icon())
@@ -160,7 +162,7 @@ class WriteService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
         return b.setSmallIcon(icon())
             .setContentTitle("Grabando ${req.module.title} · $percent%")
-            .setContentText("No desconectes ${req.stickLabel}")
+            .setContentText(JobState.notice.ifEmpty { "No desconectes ${req.stickLabel}" })
             .setProgress(100, percent, false)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)

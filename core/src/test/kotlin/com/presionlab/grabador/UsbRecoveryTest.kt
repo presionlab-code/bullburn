@@ -68,6 +68,20 @@ class StallingTransport(private val inner: FakeUsbStick, private val stallAtData
     override fun clearHalt(inEndpoint: Boolean) = true
 }
 
+/** Memoria que se traba (sigue conectada pero no responde) hasta que la desconectan y conectan. */
+class StuckTransport(private val inner: FakeUsbStick, private val stuckAtCbw: Int) : BulkTransport {
+    var cbws = 0
+    var stuck = false
+    var replugs = 0
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        if (stuck) return -1
+        if (len == 31) { cbws++; if (cbws == stuckAtCbw) { stuck = true; return -1 } }
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = if (stuck) -1 else inner.bulkIn(buf, off, len, timeoutMs)
+    override fun reattach(waitMs: Long, mustReplug: Boolean): Boolean { if (mustReplug) { stuck = false; replugs++ }; return mustReplug }
+}
+
 /** Memoria que se "cae" del bus una vez y vuelve (como la que se reinició en la prueba real). */
 class DropOutTransport(private val inner: FakeUsbStick, private val dropAtCbw: Int) : BulkTransport {
     var cbws = 0
@@ -80,7 +94,7 @@ class DropOutTransport(private val inner: FakeUsbStick, private val dropAtCbw: I
     }
     override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = if (present) inner.bulkIn(buf, off, len, timeoutMs) else -1
     override fun isAttached() = present
-    override fun reattach(waitMs: Long): Boolean { present = true; reattached++; return true }
+    override fun reattach(waitMs: Long, mustReplug: Boolean): Boolean { present = true; reattached++; return true }
 }
 
 class UsbRecoveryTest {
@@ -140,5 +154,21 @@ class UsbRecoveryTest {
         assertContentEquals(img, disk.copyOf(img.size))
         assertEquals(0, t.dataAfterStall, "tras un STALL no se deben mandar más datos")
         assertTrue(dev.diagnostics().contains("leer el estado"), dev.diagnostics())
+    }
+
+    @Test
+    fun asksToReplugWhenTheStickIsStuck() {
+        val disk = ByteArray(8 shl 20)
+        val t = StuckTransport(FakeUsbStick(disk, notReadyTimes = 0), stuckAtCbw = 25)
+        val dev = BulkOnlyDevice(t)
+        val shown = ArrayList<String>()
+        dev.onStatus = { shown.add(it) }
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(13).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertEquals(1, t.replugs)
+        assertTrue(shown.any { it.contains("desconéctala y vuelve a conectarla") }, shown.toString())
     }
 }

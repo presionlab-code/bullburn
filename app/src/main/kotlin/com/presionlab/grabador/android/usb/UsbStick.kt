@@ -126,7 +126,7 @@ class AndroidBulkTransport(
         return true
     }
 
-    override fun reattach(waitMs: Long): Boolean {
+    override fun reattach(waitMs: Long, mustReplug: Boolean): Boolean {
         val vid = device.vendorId
         val pid = device.productId
         val oldName = device.deviceName
@@ -134,10 +134,14 @@ class AndroidBulkTransport(
         try { conn.close() } catch (_: Exception) {}
         val end = android.os.SystemClock.elapsedRealtime() + waitMs
         var asked = false
+        // Si la memoria sigue conectada pero trabada, primero hay que verla desaparecer.
+        var seenGone = !mustReplug
         while (android.os.SystemClock.elapsedRealtime() < end) {
             val again = try { UsbStick.find(manager) } catch (e: Exception) { emptyList() }
                 .firstOrNull { it.device.vendorId == vid && it.device.productId == pid }
-            if (again != null) {
+            if (again == null) seenGone = true
+            else if (!seenGone && again.device.deviceName != oldName) seenGone = true
+            if (again != null && seenGone) {
                 if (!manager.hasPermission(again.device)) {
                     // Volvió como un dispositivo nuevo: Android pide permiso otra vez (una sola vez).
                     val ctx = context

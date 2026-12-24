@@ -55,7 +55,9 @@ object JobState {
     @Volatile var total = 0L; private set
     /** Aviso pasajero, como "Reconectando la memoria". Vacío si no hay. */
     @Volatile var notice = ""; private set
-    fun notice(text: String) { if (text != notice) { notice = text; post(true) } }
+    /** El servicio lo usa para poner el aviso también en la notificación. */
+    @Volatile var noticeHook: (() -> Unit)? = null
+    fun notice(text: String) { if (text != notice) { notice = text; post(true); noticeHook?.invoke() } }
 
     /** Texto de la etapa, como "Revisando la capacidad real". */
     @Volatile var detail = ""; private set
