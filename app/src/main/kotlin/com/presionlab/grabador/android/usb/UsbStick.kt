@@ -93,6 +93,8 @@ class AndroidBulkTransport(
 ) : BulkTransport, Closeable {
     /** Para pedir permiso de nuevo si la memoria vuelve con otro nombre. */
     var context: android.content.Context? = null
+    private companion object { const val USBDEVFS_RESET = 0x5514 } // _IO('U', 20)
+
     // Antes de Android 9 bulkTransfer acepta como máximo 16 KiB por llamada y no tiene offset.
     private val maxChunk = if (Build.VERSION.SDK_INT >= 28) 1 shl 20 else 16384
 
@@ -158,6 +160,25 @@ class AndroidBulkTransport(
             try { Thread.sleep(500) } catch (_: InterruptedException) { return false }
         }
         return false
+    }
+
+    override fun usbReset(): String? {
+        // 1) UsbDeviceConnection.resetDevice(): existe desde Android 10 pero no está en el SDK
+        //    público; se intenta por reflexión y, si el sistema lo bloquea, se sigue.
+        try {
+            val m = UsbDeviceConnection::class.java.getMethod("resetDevice")
+            if (m.invoke(conn) == true) return "resetDevice"
+        } catch (_: Throwable) {}
+        // 2) La misma orden del kernel (USBDEVFS_RESET) sobre la conexión que ya está abierta.
+        try {
+            val pfd = android.os.ParcelFileDescriptor.fromFd(conn.fileDescriptor)
+            try {
+                val m = Class.forName("android.system.Os").getMethod("ioctlInt", java.io.FileDescriptor::class.java, Int::class.javaPrimitiveType)
+                m.invoke(null, pfd.fileDescriptor, USBDEVFS_RESET)
+                return "USBDEVFS_RESET"
+            } finally { pfd.close() }
+        } catch (_: Throwable) {}
+        return null
     }
 
     override fun describe(): String {

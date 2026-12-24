@@ -84,7 +84,7 @@ class Fat32Builder(private val dev: BlockDevice, private val label: String) {
     }
 
     /** Escribe todo. [onData] recibe los bytes de archivo escritos (para la barra de avance). */
-    fun build(root: FatNode.Dir, cancel: CancelToken, onData: (Long) -> Unit) {
+    fun build(root: FatNode.Dir, cancel: CancelToken, onData: (Long) -> Unit, onFormatted: (() -> Unit)? = null) {
         // 1) Calcular dónde va cada cosa
         val dirs = ArrayList<Laid>()
         val files = ArrayList<Laid>()
@@ -158,6 +158,10 @@ class Fat32Builder(private val dev: BlockDevice, private val label: String) {
             System.arraycopy(buf, 0, padded, 0, buf.size)
             BlockIo.writeBytes(dev, dataOff + (l.firstCluster - 2) * clusterBytes, padded, 0, padded.size)
         }
+
+        // La memoria ya tiene la partición, las FAT y las carpetas: punto para "desmontar y montar".
+        dev.flush()
+        onFormatted?.invoke()
 
         // 7) Datos de los archivos, en orden, sin saltos
         val chunk = ByteArray(1 shl 20)

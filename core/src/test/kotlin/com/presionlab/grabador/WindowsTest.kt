@@ -53,7 +53,12 @@ class WindowsTest {
             RandomAccessFile(img, "rw").use { raf ->
                 val dev = FileBlockDevice(raf)
                 var phases = HashSet<String>()
-                WindowsWriter.write(info, dev, CancelToken(), ProgressListener { ph, _, _, _ -> phases.add(ph.name) })
+                WindowsWriter.write(info, dev, CancelToken(), ProgressListener { ph, _, _, _ -> phases.add(ph.name) }) {
+                    // Tras formatear y antes de copiar: ya tiene que haber datos copiados en cero.
+                    assertTrue(phases.none { it == "WRITING" }, "se llamó después de copiar")
+                    phases.add("REMONTAR")
+                }
+                assertTrue(phases.count { it == "REMONTAR" } == 1)
                 assertTrue("VERIFYING" in phases)
             }
         }

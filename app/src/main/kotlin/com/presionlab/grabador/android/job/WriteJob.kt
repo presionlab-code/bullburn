@@ -57,7 +57,11 @@ object WriteJob {
                 when (r.module) {
                     Module.WINDOWS -> {
                         val info = WindowsWriter.inspect(src)
-                        WindowsWriter.write(info, disk, cancel, progress, r.verify)
+                        // Tras formatear, "desmontar y montar" la memoria por software antes de copiar.
+                        WindowsWriter.write(info, disk, cancel, progress, r.verify) {
+                            progress.onProgress(com.presionlab.grabador.io.Phase.PREPARING, 0, 1, "Reiniciando la memoria")
+                            disk.softRemount()
+                        }
                         rows.add(check(r.verify))
                         rows.add(capacityRow)
                         rows.add(if (info.hasUefi) Row("Arranque", "UEFI y Secure Boot") else Row("Arranque", "Sin UEFI: puede no arrancar", Row.BAD))

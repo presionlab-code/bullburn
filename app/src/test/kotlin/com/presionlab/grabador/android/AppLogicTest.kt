@@ -98,7 +98,7 @@ class AppLogicTest {
         FileBlockDevice(RandomAccessFile(disk, "rw")).use { dev ->
             val root = FatNode.Dir("")
             root.children.add(FatNode.File("hola.txt", 5) { out -> out("hola\n".toByteArray(), 0, 5) })
-            Fat32Builder(dev, "FOTOS_2024").build(root, CancelToken()) {}
+            Fat32Builder(dev, "FOTOS_2024").build(root, CancelToken(), {})
             assertEquals("FOTOS_2024", VolumeName.read(dev))
         }
         // Grabar una ISO cruda encima: ahora el nombre es el de la ISO.

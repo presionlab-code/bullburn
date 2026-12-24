@@ -46,6 +46,11 @@ interface BulkTransport {
      * la desconecte y la vuelva a conectar.
      */
     fun reattach(waitMs: Long, mustReplug: Boolean = false): Boolean = false
+    /**
+     * Reinicio del puerto USB por software (como desconectar y conectar, sin tocarla).
+     * Devuelve un texto con cómo se hizo, o null si el sistema no lo permite.
+     */
+    fun usbReset(): String? = null
     /** Datos técnicos de la conexión para el registro de diagnóstico. */
     fun describe(): String = ""
 }
@@ -99,6 +104,8 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     private var slow5s = 0
     private var maxMs = 0L
     private var totalMs = 0L
+    /** Qué paso de recuperación hizo volver a la memoria, y cuántas veces. */
+    private val revived = LinkedHashMap<String, Int>()
     var retries = 0; private set
     private var lastLba = -1L
 
@@ -121,6 +128,7 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
             .append(", envío actual: ").append(limitBytes / 1024).append(" KiB\n")
         sb.append("Tiempos: promedio ").append(if (commands > 0) totalMs / commands else 0).append(" ms, máximo ").append(maxMs)
             .append(" ms, más de 1 s: ").append(slow1s).append(", más de 5 s: ").append(slow5s).append('\n')
+        if (revived.isNotEmpty()) sb.append("Recuperaciones: ").append(revived.entries.joinToString(", ") { "${it.key} ${it.value}" }).append('\n')
         synchronized(events) { if (recent.isNotEmpty()) { sb.append("Últimos comandos:\n"); for (r in recent) sb.append("  ").append(r).append('\n') } }
         synchronized(events) { for (e in events) sb.append(e).append('\n') }
         return sb.toString()
@@ -352,17 +360,27 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
                         reattached++
                         attempt = 0
                         note("la memoria volvió a conectarse")
+                        revived["desconectar y conectar a mano"] = (revived["desconectar y conectar a mano"] ?: 0) + 1
                         onStatus?.invoke("Siguiendo donde iba")
                         try { reinitAfterReattach() } catch (x: IOException) { note("no se pudo preparar de nuevo: ${x.message}"); throw gone() }
                     } else {
                         throw IOException("La memoria se trabó y no se volvió a conectar a tiempo", e)
                     }
                 } else {
-                    // Error pasajero (memoria lenta, caliente o que se reinició): esperar, reabrir y
-                    // comprobar que vuelve a estar lista antes de repetir el mismo bloque.
+                    // Error pasajero: se prueba de lo más suave a lo más fuerte, sin tocar la memoria.
                     try { Thread.sleep(BACKOFF_MS[minOf(attempt - 1, BACKOFF_MS.size - 1)]) } catch (_: InterruptedException) { throw e }
-                    if (attempt >= 2) note("reabrir la conexión: ${io.reopen()}")
-                    recoverReady()
+                    val step = when (attempt) {
+                        1 -> { io.resetRecovery(); "reinicio de la memoria (Bulk-Only)" }
+                        2 -> { note("reabrir la conexión: ${io.reopen()}"); "cerrar y abrir la conexión" }
+                        else -> {
+                            onStatus?.invoke("Reiniciando la conexión USB")
+                            val how = io.usbReset()
+                            note("reinicio del puerto USB: ${how ?: "Android no lo permite"}")
+                            if (how != null) { try { Thread.sleep(1500) } catch (_: InterruptedException) {}; note("reabrir tras el reinicio: ${io.reopen()}") }
+                            if (how != null) "reinicio del puerto USB ($how)" else "cerrar y abrir la conexión otra vez"
+                        }
+                    }
+                    if (recoverReady() ) { revived[step] = (revived[step] ?: 0) + 1; note("volvió con: $step") }
                 }
                 // A partir de ahora, pedazos más chicos: algunas memorias se traban con envíos grandes.
                 if (limitBytes > 32 * 1024) {
@@ -396,6 +414,33 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         if (ms > 1000) note("${if (write) "WRITE" else "READ"} bloque $lba tardó $ms ms")
     }
 
+    /**
+     * "Desmontar y volver a montar" sin tocar la memoria: vaciar su caché, reinicio de
+     * Bulk-Only, cerrar y abrir la conexión, reinicio del puerto USB si Android lo deja,
+     * y preparar la memoria de nuevo. Devuelve lo que se hizo, para el registro.
+     */
+    fun softRemount(): String {
+        val done = ArrayList<String>()
+        flush(); done.add("caché vaciada")
+        io.resetRecovery(); done.add("reinicio Bulk-Only")
+        if (io.reopen()) done.add("conexión reabierta")
+        val how = io.usbReset()
+        if (how != null) {
+            done.add("reinicio del puerto USB ($how)")
+            try { Thread.sleep(1500) } catch (_: InterruptedException) {}
+            if (io.reopen()) done.add("conexión reabierta otra vez")
+        } else done.add("reinicio del puerto USB no permitido")
+        try {
+            if (!io.isAttached() && io.reattach(30_000)) done.add("volvió a conectarse")
+            reinitAfterReattach(); done.add("lista")
+        } catch (e: IOException) {
+            done.add("no respondió al preparar: ${e.message}")
+        }
+        val r = done.joinToString(", ")
+        note("desmontar y montar tras formatear: $r")
+        return r
+    }
+
     private fun gone() = StickGoneException("La memoria dejó de responder y se apagó a mitad de la grabación, y no volvió a conectarse. Pasa con memorias defectuosas, que se calientan o que piden más corriente de la que da el teléfono. Prueba con otra memoria de una marca conocida.")
 
     /** La memoria volvió tras desaparecer: identificarla de nuevo y revisar que sea la misma. */
@@ -408,17 +453,18 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     }
 
     /** Tras un error, espera a que la memoria vuelva a responder. Si no responde, el siguiente intento lo dirá. */
-    private fun recoverReady() {
+    private fun recoverReady(): Boolean {
         for (i in 0 until 10) {
             try {
-                if (testUnitReady()) { note("la memoria volvió a responder"); return }
+                if (testUnitReady()) { note("la memoria volvió a responder"); return true }
                 requestSense()
             } catch (e: IOException) {
                 note("todavía no responde: ${e.message}")
                 io.resetRecovery()
             }
-            try { Thread.sleep(500) } catch (_: InterruptedException) { return }
+            try { Thread.sleep(500) } catch (_: InterruptedException) { return false }
         }
+        return false
     }
 
     override fun flush() {

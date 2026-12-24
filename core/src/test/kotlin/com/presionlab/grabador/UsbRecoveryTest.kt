@@ -82,6 +82,21 @@ class StuckTransport(private val inner: FakeUsbStick, private val stuckAtCbw: In
     override fun reattach(waitMs: Long, mustReplug: Boolean): Boolean { if (mustReplug) { stuck = false; replugs++ }; return mustReplug }
 }
 
+/** Memoria trabada que revive con el reinicio del puerto USB por software. */
+class ResettableTransport(private val inner: FakeUsbStick, private val stuckAtCbw: Int) : BulkTransport {
+    var cbws = 0
+    var stuck = false
+    var resets = 0
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        if (stuck) return -1
+        if (len == 31) { cbws++; if (cbws == stuckAtCbw) { stuck = true; return -1 } }
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = if (stuck) -1 else inner.bulkIn(buf, off, len, timeoutMs)
+    override fun usbReset(): String? { stuck = false; resets++; return "prueba" }
+    override fun reattach(waitMs: Long, mustReplug: Boolean) = false
+}
+
 /** Memoria que se "cae" del bus una vez y vuelve (como la que se reinició en la prueba real). */
 class DropOutTransport(private val inner: FakeUsbStick, private val dropAtCbw: Int) : BulkTransport {
     var cbws = 0
@@ -170,5 +185,19 @@ class UsbRecoveryTest {
         assertContentEquals(img, disk.copyOf(img.size))
         assertEquals(1, t.replugs)
         assertTrue(shown.any { it.contains("desconéctala y vuelve a conectarla") }, shown.toString())
+    }
+
+    @Test
+    fun softwareUsbResetRevivesAStuckStickWithoutReplugging() {
+        val disk = ByteArray(8 shl 20)
+        val t = ResettableTransport(FakeUsbStick(disk, notReadyTimes = 0), stuckAtCbw = 25)
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(17).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertEquals(1, t.resets)
+        assertTrue(dev.diagnostics().contains("Recuperaciones: reinicio del puerto USB"), dev.diagnostics())
     }
 }

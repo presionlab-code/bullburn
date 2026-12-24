@@ -79,7 +79,8 @@ object WindowsWriter {
         return WindowsIsoInfo(fs, fs.volumeLabel, total, count, split, parts, hasUefi, warnings, maxPart)
     }
 
-    fun write(info: WindowsIsoInfo, dev: BlockDevice, cancel: CancelToken, progress: ProgressListener, verify: Boolean = true) {
+    /** [onFormatted] se llama cuando la memoria ya quedó formateada, antes de copiar los archivos. */
+    fun write(info: WindowsIsoInfo, dev: BlockDevice, cancel: CancelToken, progress: ProgressListener, verify: Boolean = true, onFormatted: (() -> Unit)? = null) {
         progress.onProgress(Phase.PREPARING, 0, 1, "Preparando FAT32")
         val v = VerifyingDevice(dev)
         val builder = Fat32Builder(v, info.label)
@@ -89,10 +90,10 @@ object WindowsWriter {
         val root = FatNode.Dir("")
         addDir(info, info.fs.root, root, "")
         var done = 0L
-        builder.build(root, cancel) { n ->
+        builder.build(root, cancel, { n ->
             done += n
             progress.onProgress(Phase.WRITING, done, info.totalBytes, "")
-        }
+        }, onFormatted)
         if (verify) v.verify(cancel, progress)
     }
 
