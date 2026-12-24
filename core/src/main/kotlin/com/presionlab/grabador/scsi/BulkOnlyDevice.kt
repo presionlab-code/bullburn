@@ -35,7 +35,16 @@ interface BulkTransport {
     fun resetRecovery() {}
     /** Limpia el "halt" de un extremo; true si funcionó. */
     fun clearHalt(inEndpoint: Boolean): Boolean = false
+    /** false si el sistema ya no ve la memoria conectada. */
+    fun isAttached(): Boolean = true
+    /** Cierra y vuelve a abrir la conexión con la memoria; true si funcionó. */
+    fun reopen(): Boolean = false
+    /** Datos técnicos de la conexión para el registro de diagnóstico. */
+    fun describe(): String = ""
 }
+
+/** La memoria dejó de aparecer conectada (se soltó, o el teléfono le cortó la corriente). */
+class StickGoneException(message: String) : IOException(message)
 
 class ScsiException(message: String, val senseKey: Int = -1, val asc: Int = -1, val ascq: Int = -1) : IOException(message)
 
@@ -66,6 +75,33 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
         readCapacity()
     }
 
+    // ---- Registro de diagnóstico: los últimos sucesos raros, con tiempos ----
+    private val started = System.nanoTime()
+    private val events = ArrayDeque<String>()
+    var commands = 0L; private set
+    var retries = 0; private set
+    private var lastLba = -1L
+
+    private fun now() = (System.nanoTime() - started) / 1_000_000
+
+    fun note(s: String) {
+        synchronized(events) {
+            events.addLast("[${now()} ms] $s")
+            while (events.size > 120) events.removeFirst()
+        }
+    }
+
+    /** Texto para el registro que la persona puede compartir. */
+    fun diagnostics(): String {
+        val sb = StringBuilder()
+        sb.append("Memoria: ").append(inquiry.label).append(" rev ").append(inquiry.revision)
+            .append(", ").append(blockCount).append(" bloques de ").append(blockSize).append(" bytes\n")
+        val d = io.describe(); if (d.isNotEmpty()) sb.append("Conexión: ").append(d).append('\n')
+        sb.append("Comandos: ").append(commands).append(", reintentos: ").append(retries).append(", último bloque: ").append(lastLba).append('\n')
+        synchronized(events) { for (e in events) sb.append(e).append('\n') }
+        return sb.toString()
+    }
+
     private fun nextTag(): Int { tag = if (tag == Int.MAX_VALUE) 1 else tag + 1; return tag }
 
     /**
@@ -73,6 +109,7 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
      * Devuelve el estado del CSW (0 = bien, 1 = falló).
      */
     fun command(cb: ByteArray, data: ByteArray?, dataOff: Int, dataLen: Int, dataIn: Boolean, timeoutMs: Int = 20000): Int {
+        commands++
         val t = nextTag()
         val bb = ByteBuffer.wrap(cbw).order(ByteOrder.LITTLE_ENDIAN)
         java.util.Arrays.fill(cbw, 0)
@@ -124,11 +161,22 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
 
     private fun transferOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int, what: String) {
         var done = 0
+        var halted = false
         while (done < len) {
+            val t0 = now()
             val n = io.bulkOut(buf, off + done, len - done, timeoutMs)
             if (n <= 0) {
+                val took = now() - t0
+                note("envío $what devolvió $n tras $took ms ($done de $len bytes enviados)")
+                // Un extremo detenido (STALL) se limpia y se prueba una vez más, como hace el kernel.
+                if (!halted && done == 0 && took < timeoutMs / 2) {
+                    halted = true
+                    note("limpiar halt de salida: ${io.clearHalt(false)}")
+                    continue
+                }
                 io.resetRecovery()
-                throw IOException("Falló el envío por USB ($what)")
+                val why = if (took >= timeoutMs - 500) "la memoria no respondió en ${took / 1000} s" else "error inmediato"
+                throw IOException("Falló el envío por USB ($what, $why)")
             }
             done += n
         }
@@ -226,17 +274,42 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
             putBe32(cb, 2, lba ushr 32); putBe32(cb, 6, lba)
             putBe32(cb, 10, count.toLong())
         }
+        lastLba = lba
         var attempt = 0
         while (true) {
             try {
                 checked(if (write) "WRITE" else "READ", cb, buf, off, len, !write, 30000)
                 return
             } catch (e: IOException) {
+                if (e is StickGoneException) throw e
                 attempt++
-                if (attempt >= 3) throw e
-                // Error pasajero (cable o memoria lenta): se reintenta igual que hace el kernel.
-                try { Thread.sleep(300L * attempt) } catch (_: InterruptedException) { throw e }
+                retries++
+                note("${if (write) "WRITE" else "READ"} bloque $lba x$count falló (intento $attempt): ${e.message}")
+                if (!io.isAttached()) {
+                    note("la memoria ya no aparece conectada")
+                    throw StickGoneException("La memoria se desconectó a mitad de la grabación. Puede que se haya movido el conector o que el teléfono le cortó la corriente.")
+                }
+                if (attempt >= MAX_ATTEMPTS) throw e
+                // Error pasajero (cable, memoria lenta o que se reinició): esperar, reabrir y comprobar
+                // que vuelve a estar lista antes de repetir el mismo bloque.
+                try { Thread.sleep(BACKOFF_MS[minOf(attempt - 1, BACKOFF_MS.size - 1)]) } catch (_: InterruptedException) { throw e }
+                if (attempt >= 2) note("reabrir la conexión: ${io.reopen()}")
+                recoverReady()
             }
+        }
+    }
+
+    /** Tras un error, espera a que la memoria vuelva a responder. Si no responde, el siguiente intento lo dirá. */
+    private fun recoverReady() {
+        for (i in 0 until 10) {
+            try {
+                if (testUnitReady()) { note("la memoria volvió a responder"); return }
+                requestSense()
+            } catch (e: IOException) {
+                note("todavía no responde: ${e.message}")
+                io.resetRecovery()
+            }
+            try { Thread.sleep(500) } catch (_: InterruptedException) { return }
         }
     }
 
@@ -248,6 +321,8 @@ class BulkOnlyDevice(private val io: BulkTransport, private val lun: Int = 0) : 
     override fun close() {}
 
     companion object {
+        private const val MAX_ATTEMPTS = 6
+        private val BACKOFF_MS = longArrayOf(300, 1000, 2000, 4000, 8000)
         const val CBW_SIGNATURE = 0x43425355
         const val CSW_SIGNATURE = 0x53425355
         private fun hex(v: Int) = if (v < 0) "?" else Integer.toHexString(v)

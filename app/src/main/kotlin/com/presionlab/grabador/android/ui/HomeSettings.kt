@@ -86,14 +86,14 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         } else {
             val sticks = a.sticks()
             if (sticks.isEmpty()) {
-                dotColor = p.line; title = "No hay memoria conectada"; sub = "Conéctala con un cable o adaptador OTG."
+                dotColor = p.line; title = "No hay memoria conectada"; sub = "Conéctala directo por USB-C o con un adaptador OTG."
             } else {
                 val s = sticks[0]
                 val info = a.probes[s.device.deviceName]
                 val name = info?.label ?: listOfNotNull(s.device.manufacturerName, s.device.productName).joinToString(" ").ifBlank { "Memoria USB" }
                 dotColor = p.ok
                 title = if (sticks.size > 1) "${sticks.size} memorias conectadas" else "Memoria conectada"
-                sub = if (info != null) "$name · ${Fmt.shortCapacity(info.bytes)} por OTG" else "$name por OTG"
+                sub = if (info != null) "$name · ${Fmt.shortCapacity(info.bytes)}" else name
             }
         }
         val dot = View(a)
@@ -159,7 +159,7 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
 
         val by = ui.row(6f, ui.text("by", 12f, 400, p.text2), PresionLabLogo.view(a, ui, 20f))
         val about = ui.col(10f,
-            ui.row(12f, bullburnLogo(ui, 44f), ui.col(4f, ui.text("Bullburn · versión 0.1", 16f, 700), by)),
+            ui.row(12f, bullburnLogo(ui, 44f), ui.col(4f, ui.text("Bullburn · versión 0.2", 16f, 700), by)),
             ui.text("Código abierto bajo la licencia GPLv3. Se basa en ideas de Rufus, balenaEtcher, Win32 Disk Imager, EtchDroid, wimlib, dmg2img y LZFSE. Fuente Geist (OFL).", 13f, 400, p.text2, 1.25f))
         ui.pad(about, 16f); about.background = ui.card()
 

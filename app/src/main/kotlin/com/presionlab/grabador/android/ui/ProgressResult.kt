@@ -221,6 +221,17 @@ class ResultScreen(a: MainActivity) : Screen(a) {
         }
         val home = ui.button("Volver al inicio", Ui.Btn.OUTLINE) { JobState.reset(); a.reset(HomeScreen(a)) }
         val bottom = ui.col(10f, again, home)
+        val diag = JobState.diag
+        if (status == JobState.Status.FAILED && diag != null) {
+            val share = ui.button("Compartir registro del error", Ui.Btn.OUTLINE) {
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Registro de error de Bullburn")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, diag)
+                a.startActivity(android.content.Intent.createChooser(i, "Compartir registro"))
+            }
+            bottom.addView(share, 0, android.widget.LinearLayout.LayoutParams(-1, ui.dp(56)).apply { bottomMargin = ui.dp(10) })
+        }
         ui.pad(bottom, 20f, 8f, 20f, 24f)
         return page(ui, content, bottom)
     }

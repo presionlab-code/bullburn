@@ -1,0 +1,83 @@
+/*
+ * Bullburn by PresionLAB - grabador de memorias USB
+ * Copyright (C) 2026 PresionLAB
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.presionlab.grabador
+
+import com.presionlab.grabador.io.CancelToken
+import com.presionlab.grabador.io.ProgressListener
+import com.presionlab.grabador.scsi.BulkOnlyDevice
+import com.presionlab.grabador.scsi.BulkTransport
+import com.presionlab.grabador.scsi.StickGoneException
+import com.presionlab.grabador.write.RawWriter
+import java.io.ByteArrayInputStream
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** Memoria simulada que falla a propósito en ciertos envíos, para probar los reintentos. */
+class FlakyTransport(private val inner: FakeUsbStick, private val failOutAt: Set<Int>, private val goneAfter: Int = Int.MAX_VALUE) : BulkTransport {
+    var outs = 0
+    var cbws = 0
+    var resets = 0
+    var reopened = 0
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        outs++
+        if (outs >= goneAfter) return -1
+        // Solo se falla al enviar un CBW (31 bytes), como en la prueba real.
+        if (len == 31) { cbws++; if (cbws in failOutAt) return -1 }
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = inner.bulkIn(buf, off, len, timeoutMs)
+    override fun resetRecovery() { resets++ }
+    override fun clearHalt(inEndpoint: Boolean) = true
+    override fun isAttached() = outs < goneAfter
+    override fun reopen(): Boolean { reopened++; return true }
+}
+
+class UsbRecoveryTest {
+    private val quiet = ProgressListener { _, _, _, _ -> }
+
+    @Test
+    fun recoversWhenCommandsFailForAWhile() {
+        val disk = ByteArray(8 shl 20)
+        // Fallan varios CBW seguidos a mitad de la grabación (incluye fallar la limpieza del halt).
+        val t = FlakyTransport(FakeUsbStick(disk), setOf(40, 41, 42, 43, 44, 90))
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(7).nextBytes(img)
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertTrue(dev.retries > 0, "debió reintentar")
+        assertTrue(dev.diagnostics().contains("falló"), dev.diagnostics())
+    }
+
+    @Test
+    fun saysClearlyWhenTheStickIsGone() {
+        val disk = ByteArray(8 shl 20)
+        val t = FlakyTransport(FakeUsbStick(disk), emptySet(), goneAfter = 60)
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        val e = assertFailsWith<StickGoneException> {
+            RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet)
+        }
+        assertTrue(e.message!!.contains("desconectó"))
+    }
+}

@@ -71,4 +71,6 @@ object Compat {
     fun stopForeground(s: Service) {
         if (Build.VERSION.SDK_INT >= 24) s.stopForeground(Service.STOP_FOREGROUND_REMOVE) else s.stopForeground(true)
     }
+
+    fun usbVersion(d: android.hardware.usb.UsbDevice): String? = if (Build.VERSION.SDK_INT >= 23) d.version else null
 }

@@ -34,6 +34,9 @@ import java.security.MessageDigest
 
 /** Hace la grabación completa. Corre en el hilo del servicio. */
 object WriteJob {
+    /** Registro de la memoria de la grabación en curso (se llena aunque falle). */
+    @Volatile var lastDiskDiag: (() -> String)? = null
+
     fun run(ctx: Context, r: Request, cancel: CancelToken, progress: ProgressListener): List<Row> {
         val manager = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
         val stick = UsbStick.find(manager).firstOrNull { it.device.deviceName == r.deviceName }
@@ -41,9 +44,11 @@ object WriteJob {
         if (!manager.hasPermission(stick.device)) throw UserFacingException("Android no dio permiso para usar la memoria. Vuelve a elegirla y acepta el aviso.")
         val src = UriImage.open(ctx, r.uri)
         try {
+            lastDiskDiag = null
             val open = stick.open(manager)
             try {
                 val disk = open.disk
+                lastDiskDiag = { disk.diagnostics() }
                 val rows = ArrayList<Row>()
                 when (r.module) {
                     Module.WINDOWS -> {
@@ -75,6 +80,11 @@ object WriteJob {
                     }
                 }
                 return rows
+            } catch (e: Throwable) {
+                // Se guarda el registro antes de cerrar la conexión.
+                val d = disk0(open)
+                lastDiskDiag = { d }
+                throw e
             } finally {
                 open.close()
             }
@@ -82,6 +92,8 @@ object WriteJob {
             src.close()
         }
     }
+
+    private fun disk0(o: com.presionlab.grabador.android.usb.OpenStick): String = try { o.disk.diagnostics() } catch (e: Exception) { "" }
 
     private fun check(verify: Boolean) = if (verify) Row("Comprobación", "Todo coincide", Row.GOOD) else Row("Comprobación", "No se comprobó")
 

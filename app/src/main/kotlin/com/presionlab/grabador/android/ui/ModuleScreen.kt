@@ -163,7 +163,7 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
         if (sticks.isEmpty()) {
             val r = ui.row(12f, ui.iconTile("ic_usb", 44f, 22f, radius = 12f),
                 ui.fill(ui.col(2f, ui.text("Conecta una memoria", 15f, 600),
-                    ui.text("Usa un cable o adaptador OTG. Aparece aquí sola.", 13f, 400, p.text2, 1.2f))))
+                    ui.text("Conéctala directo por USB-C o con un adaptador OTG. Aparece aquí sola.", 13f, 400, p.text2, 1.2f))))
             ui.pad(r, 16f); r.background = ui.card()
             return listOf(r)
         }
@@ -183,7 +183,7 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
             a.probing.contains(name) -> "Leyendo la memoria…"
             err != null -> err
             tooBig -> "${Fmt.shortCapacity(info!!.bytes)} · la imagen (${Fmt.size(img!!.writeBytes)}) no cabe"
-            info != null -> "${Fmt.shortCapacity(info.bytes)} · conectada por OTG"
+            info != null -> "${Fmt.shortCapacity(info.bytes)} · conectada"
             else -> "Toca para elegirla"
         }
         val subColor = if (err != null || tooBig) p.danger else p.text2

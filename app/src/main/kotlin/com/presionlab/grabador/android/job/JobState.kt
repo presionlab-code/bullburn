@@ -57,6 +57,8 @@ object JobState {
     @Volatile var finishedAt = 0L; private set
     @Volatile var message: String? = null; private set
     @Volatile var rows: List<Row> = emptyList(); private set
+    /** Registro técnico de la última grabación que falló, para compartirlo. */
+    @Volatile var diag: String? = null
     /** Mientras la pantalla no haya mostrado el resultado, al abrir la app se muestra. */
     @Volatile var resultSeen = true
 
@@ -82,7 +84,7 @@ object JobState {
         phase = Phase.PREPARING; done = 0; total = 0; speed = 0.0
         startedAt = SystemClock.elapsedRealtime(); finishedAt = 0
         phaseStartAt = startedAt; phaseStartDone = 0
-        message = null; rows = emptyList(); resultSeen = false
+        message = null; rows = emptyList(); resultSeen = false; diag = null
         post(true)
     }
 

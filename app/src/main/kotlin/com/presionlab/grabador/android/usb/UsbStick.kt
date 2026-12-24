@@ -40,15 +40,15 @@ class UsbStick(val device: UsbDevice, val iface: UsbInterface, private val inEp:
             conn.close()
             throw IOException("No se pudo tomar la memoria. Cierra otras apps que la usen y vuelve a conectarla.")
         }
-        val transport = AndroidBulkTransport(conn, iface, inEp, outEp)
+        val transport = AndroidBulkTransport(manager, device, conn, iface, inEp, outEp)
         val disk = BulkOnlyDevice(transport)
         try {
             disk.init()
         } catch (e: Exception) {
-            conn.releaseInterface(iface); conn.close()
+            transport.close()
             throw e
         }
-        return OpenStick(conn, iface, disk)
+        return OpenStick(transport, disk)
     }
 
     companion object {
@@ -75,20 +75,19 @@ class UsbStick(val device: UsbDevice, val iface: UsbInterface, private val inEp:
     }
 }
 
-class OpenStick(private val conn: UsbDeviceConnection, private val iface: UsbInterface, val disk: BulkOnlyDevice) : Closeable {
-    override fun close() {
-        try { conn.releaseInterface(iface) } catch (_: Exception) {}
-        conn.close()
-    }
+class OpenStick(private val transport: AndroidBulkTransport, val disk: BulkOnlyDevice) : Closeable {
+    override fun close() = transport.close()
 }
 
 /** Transferencias bulk por la API USB Host de Android (sin root). */
 class AndroidBulkTransport(
-    private val conn: UsbDeviceConnection,
+    private val manager: UsbManager,
+    private val device: UsbDevice,
+    @Volatile private var conn: UsbDeviceConnection,
     private val iface: UsbInterface,
     private val inEp: UsbEndpoint,
     private val outEp: UsbEndpoint,
-) : BulkTransport {
+) : BulkTransport, Closeable {
     // Antes de Android 9 bulkTransfer acepta como máximo 16 KiB por llamada y no tiene offset.
     private val maxChunk = if (Build.VERSION.SDK_INT >= 28) 1 shl 20 else 16384
 
@@ -106,6 +105,31 @@ class AndroidBulkTransport(
         val ep = if (inEndpoint) inEp else outEp
         // CLEAR_FEATURE(ENDPOINT_HALT)
         return conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 5000) >= 0
+    }
+
+    override fun isAttached(): Boolean = try {
+        manager.deviceList.values.any { it.deviceName == device.deviceName }
+    } catch (e: Exception) { true }
+
+    override fun reopen(): Boolean {
+        if (!isAttached()) return false
+        try { conn.releaseInterface(iface) } catch (_: Exception) {}
+        try { conn.close() } catch (_: Exception) {}
+        val c = try { manager.openDevice(device) } catch (e: Exception) { null } ?: return false
+        if (!c.claimInterface(iface, true)) { c.close(); return false }
+        conn = c
+        return true
+    }
+
+    override fun describe(): String {
+        val ver = com.presionlab.grabador.android.Compat.usbVersion(device)?.let { " USB $it" } ?: ""
+        return String.format(java.util.Locale.US, "%04x:%04x%s, interfaz %d, paquete entrada %d / salida %d, bloque máximo por llamada %d",
+            device.vendorId, device.productId, ver, iface.id, inEp.maxPacketSize, outEp.maxPacketSize, maxChunk)
+    }
+
+    override fun close() {
+        try { conn.releaseInterface(iface) } catch (_: Exception) {}
+        try { conn.close() } catch (_: Exception) {}
     }
 
     override fun resetRecovery() {

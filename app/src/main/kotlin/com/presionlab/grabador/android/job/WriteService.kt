@@ -31,6 +31,7 @@ import com.presionlab.grabador.android.Compat
 import com.presionlab.grabador.android.MainActivity
 import com.presionlab.grabador.io.CancelledException
 import com.presionlab.grabador.io.UserFacingException
+import com.presionlab.grabador.scsi.StickGoneException
 import java.io.IOException
 
 /**
@@ -63,6 +64,7 @@ class WriteService : Service() {
         var status = JobState.Status.SUCCESS
         var msg: String? = null
         var rows: List<Row> = emptyList()
+        var err: Throwable? = null
         try {
             rows = WriteJob.run(this, req, cancel) { phase, done, total, _ ->
                 JobState.progress(phase, done, total)
@@ -72,14 +74,21 @@ class WriteService : Service() {
         } catch (e: CancelledException) {
             status = JobState.Status.CANCELLED
         } catch (e: UserFacingException) {
-            status = JobState.Status.FAILED; msg = e.message
+            status = JobState.Status.FAILED; msg = e.message; err = e
+        } catch (e: StickGoneException) {
+            status = if (cancel.isCancelled) JobState.Status.CANCELLED else JobState.Status.FAILED
+            msg = e.message; err = e
         } catch (e: IOException) {
             status = if (cancel.isCancelled) JobState.Status.CANCELLED else JobState.Status.FAILED
-            msg = "Se perdió la comunicación con la memoria (${e.message ?: "error de entrada y salida"}). Revisa el cable OTG y que la memoria no se haya movido."
+            msg = "La memoria dejó de responder y no se recuperó después de varios intentos (${e.message ?: "error de USB"}). " +
+                "Prueba conectarla de nuevo, sin moverla mientras graba. Si vuelve a pasar, comparte el registro para ver la causa."
+            err = e
         } catch (e: Throwable) {
             status = if (cancel.isCancelled) JobState.Status.CANCELLED else JobState.Status.FAILED
             msg = "Algo falló: ${e.javaClass.simpleName}${e.message?.let { ": $it" } ?: ""}"
+            err = e
         }
+        if (status == JobState.Status.FAILED) JobState.diag = report(req, err)
         JobState.finish(status, msg, rows)
         val done = builder()
             .setSmallIcon(icon())
@@ -97,6 +106,24 @@ class WriteService : Service() {
         wake?.let { if (it.isHeld) it.release() }
         worker = null
         stopSelf()
+    }
+
+    /** Registro técnico que la persona puede compartir cuando algo falla. */
+    private fun report(req: Request, err: Throwable?): String {
+        val sb = StringBuilder()
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+        sb.append("Bullburn ").append(ver).append(" · registro de error\n")
+        sb.append("Teléfono: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            .append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+        sb.append("Módulo: ").append(req.module.title).append(", comprobar: ").append(if (req.verify) "sí" else "no").append('\n')
+        sb.append("Imagen: ").append(req.imageName).append(", ").append(Fmt.size(req.writeBytes)).append(" a grabar\n")
+        sb.append("Etapa: ").append(JobState.phase).append(", ").append(Fmt.size(JobState.done)).append(" de ").append(Fmt.size(JobState.total))
+            .append(", a los ").append(Fmt.duration(JobState.elapsedMs)).append('\n')
+        var e = err; var depth = 0
+        while (e != null && depth < 4) { sb.append(if (depth == 0) "Error: " else "Causa: ").append(e.javaClass.simpleName).append(": ").append(e.message).append('\n'); e = e.cause; depth++ }
+        err?.stackTrace?.take(8)?.forEach { sb.append("  en ").append(it.toString()).append('\n') }
+        WriteJob.lastDiskDiag?.let { sb.append('\n').append(try { it() } catch (x: Exception) { "" }) }
+        return sb.toString()
     }
 
     private fun stopForegroundCompat() = Compat.stopForeground(this)
