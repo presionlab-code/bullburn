@@ -97,6 +97,19 @@ class ResettableTransport(private val inner: FakeUsbStick, private val stuckAtCb
     override fun reattach(waitMs: Long, mustReplug: Boolean) = false
 }
 
+/** Memoria que se traba, pierde su caché y revive con el reinicio Bulk-Only (como la Maxell con la 0.8). */
+class LossyTransport(private val inner: FakeUsbStick, private val stuckAtCbw: Int) : BulkTransport {
+    var cbws = 0
+    var stuck = false
+    override fun bulkOut(buf: ByteArray, off: Int, len: Int, timeoutMs: Int): Int {
+        if (stuck) return -1
+        if (len == 31) { cbws++; if (cbws == stuckAtCbw) { inner.dropCache(); stuck = true; return -1 } }
+        return inner.bulkOut(buf, off, len, timeoutMs)
+    }
+    override fun bulkIn(buf: ByteArray, off: Int, len: Int, timeoutMs: Int) = if (stuck) -1 else inner.bulkIn(buf, off, len, timeoutMs)
+    override fun resetRecovery() { stuck = false }
+}
+
 /** Memoria que se "cae" del bus una vez y vuelve (como la que se reinició en la prueba real). */
 class DropOutTransport(private val inner: FakeUsbStick, private val dropAtCbw: Int) : BulkTransport {
     var cbws = 0
@@ -199,5 +212,19 @@ class UsbRecoveryTest {
         assertContentEquals(img, disk.copyOf(img.size))
         assertEquals(1, t.resets)
         assertTrue(dev.diagnostics().contains("Recuperaciones: reinicio del puerto USB"), dev.diagnostics())
+    }
+
+    @Test
+    fun rewritesWhatTheStickLostFromItsCacheWhenItReset() {
+        val disk = ByteArray(8 shl 20)
+        val t = LossyTransport(FakeUsbStick(disk, notReadyTimes = 0), stuckAtCbw = 30)
+        val dev = BulkOnlyDevice(t)
+        dev.init()
+        val img = ByteArray(3 shl 20)
+        Random(19).nextBytes(img)
+        // Con comprobación: sin volver a escribir lo perdido, esto fallaría.
+        RawWriter.write(ByteArrayInputStream(img), img.size.toLong(), dev, CancelToken(), quiet, verify = true)
+        assertContentEquals(img, disk.copyOf(img.size))
+        assertTrue(dev.replays >= 1, dev.diagnostics())
     }
 }

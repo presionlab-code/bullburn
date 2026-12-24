@@ -28,7 +28,10 @@ class FakeUsbStick(val disk: ByteArray, val blockSize: Int = 512, val notReadyTi
             System.arraycopy(buf, off, outBuf!!, outPos, n)
             outPos += n; expectOut -= n
             if (expectOut == 0) {
-                System.arraycopy(outBuf!!, 0, disk, (outLba * blockSize).toInt(), outBuf!!.size)
+                val at = (outLba * blockSize).toInt()
+                undo.addLast(at to disk.copyOfRange(at, at + outBuf!!.size))
+                while (undo.size > 3) undo.removeFirst()
+                System.arraycopy(outBuf!!, 0, disk, at, outBuf!!.size)
                 writes++
                 pendingCsw = csw(0)
             }
@@ -57,6 +60,15 @@ class FakeUsbStick(val disk: ByteArray, val blockSize: Int = 512, val notReadyTi
             0x35 -> pendingCsw = csw(0)
             else -> { sense = intArrayOf(5, 0x20, 0); pendingCsw = csw(1) }
         }
+    }
+
+    /** Últimas escrituras que la memoria "confirmó" pero que aún tiene en su caché. */
+    private val undo = ArrayDeque<Pair<Int, ByteArray>>()
+
+    /** Se reinicia y pierde lo que tenía en la caché (las últimas escrituras confirmadas). */
+    fun dropCache() {
+        while (undo.isNotEmpty()) { val (at, old) = undo.removeLast(); System.arraycopy(old, 0, disk, at, old.size) }
+        expectOut = 0; outBuf = null; inData = null; pendingCsw = null
     }
 
     /** La memoria detiene la salida a mitad de los datos (STALL): el comando falla con "no lista". */
