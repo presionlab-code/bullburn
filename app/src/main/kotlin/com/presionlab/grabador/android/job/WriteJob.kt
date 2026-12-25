@@ -60,15 +60,24 @@ object WriteJob {
                         // Tras formatear, "desmontar y montar" la memoria por software antes de copiar.
                         // Partición de arranque UEFI:NTFS de Rufus (GPLv3), guardada en la app.
                         val uefi = ctx.assets.open("uefi-ntfs.img").use { it.readBytes() }
-                        WindowsWriter.write(info, disk, cancel, progress, r.verify, uefi) {
-                            progress.onProgress(com.presionlab.grabador.io.Phase.PREPARING, 0, 1, "Reiniciando la memoria")
-                            disk.softRemount()
-                        }
+                        val opts = r.windowsOptions
+                        val notes = try {
+                            WindowsWriter.write(info, disk, cancel, progress, r.verify, uefi, opts) {
+                                progress.onProgress(com.presionlab.grabador.io.Phase.PREPARING, 0, 1, "Reiniciando la memoria")
+                                disk.softRemount()
+                            }
+                        } finally { opts?.forgetSecrets() }
                         rows.add(check(r.verify))
                         rows.add(capacityRow)
                         rows.add(Row("Formato", "NTFS, install.wim entero"))
                         rows.add(if (info.hasUefi) Row("Arranque", "UEFI, con UEFI:NTFS") else Row("Arranque", "Sin UEFI: puede no arrancar", Row.BAD))
                         if (info.label.isNotBlank()) rows.add(Row("Nombre de la memoria", info.label.take(32)))
+                        if (opts != null) {
+                            if (opts.skipMicrosoftAccount) rows.add(Row("Cuenta de Microsoft", "Se puede saltar"))
+                            opts.user?.let { u -> rows.add(Row("Usuario local", "${u.name}, para ${u.installs} ${if (u.installs == 1) "equipo" else "equipos"}")) }
+                            if (opts.bypassRequirements) rows.add(Row("Equipos no compatibles", "Sin requisitos de TPM, RAM ni procesador"))
+                        }
+                        for (n in notes) rows.add(Row("Nota", n))
                     }
                     Module.LINUX -> {
                         val sha = MessageDigest.getInstance("SHA-256")

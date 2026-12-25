@@ -11,6 +11,15 @@ Tiene tres módulos y la persona elige cuál usar:
   PC con **UEFI**. Sus cargadores están firmados por Microsoft: con el Arranque seguro (Secure
   Boot) encendido, puede que haya que permitir los certificados de terceros (Microsoft UEFI CA).
   No arranca en computadoras viejas que solo tienen BIOS.
+
+  Opciones de Windows (todas opcionales; la primera viene marcada):
+  - Saltar la cuenta de Microsoft y dejar crear una cuenta local.
+  - Crear el usuario de una vez (instalación desatendida), con un contador de equipos: cada
+    Windows instalado resta uno al primer arranque y, al llegar a cero, la memoria borra la
+    contraseña. Mientras tanto la contraseña queda escrita en la memoria.
+  - Quitar los requisitos de TPM 2.0, Arranque seguro, RAM y procesador (registro LabConfig).
+  - Arrancar con el cargador firmado con el certificado "Windows UEFI CA 2023", si la ISO lo
+    trae en `sources/boot.wim`.
 - **Linux:** al estilo de balenaEtcher y Win32 Disk Imager. Graba la ISO o IMG tal cual, byte
   por byte, y al final la lee de vuelta para comprobarla. Muestra la huella SHA-256 de la imagen
   para compararla con la de la página de descarga. Las imágenes comprimidas (`.xz`, `.gz`,

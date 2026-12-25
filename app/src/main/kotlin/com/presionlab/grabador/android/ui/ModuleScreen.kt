@@ -45,11 +45,14 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
     private var checking = false
     private var selected: String? = null
     private var verify = Prefs.verify(a)
+    /** Opciones de Windows elegidas (solo en memoria; la contraseña no se guarda). */
+    private val choices = WindowsChoices()
 
     override fun build(ui: Ui): View {
         val content = ui.col(0f, ui.topBar(module.title) { a.pop() },
             ui.section("1 · Imagen", imageCard(ui)),
-            ui.section("2 · Memoria USB", *stickViews(ui).toTypedArray(), verifyRow(ui)))
+            ui.section("2 · Memoria USB", *stickViews(ui).toTypedArray(), verifyRow(ui),
+                *(if (module == Module.WINDOWS) arrayOf(optionsRow(ui)) else emptyArray())))
         val ready = canWrite()
         val btn = ui.button("Grabar") { if (canWrite()) confirm() }
         ui.enable(btn, ready)
@@ -209,6 +212,18 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
         return r
     }
 
+    private fun optionsRow(ui: Ui): View {
+        val p = ui.p
+        val bad = choices.problem()
+        val r = ui.row(12f, ui.fill(ui.col(2f, ui.text("Opciones de Windows", 15f, 600),
+            ui.text(bad ?: choices.summary(), 13f, 400, if (bad != null) p.danger else p.text2, 1.2f))), ui.icon("ic_chevron", 20f, p.text2))
+        ui.pad(r, 16f, 14f)
+        ui.pressable(r, ui.card(), 16f)
+        r.setOnClickListener { a.push(WindowsOptionsScreen(a, choices)) }
+        r.contentDescription = "Opciones de Windows. ${choices.summary()}"
+        return r
+    }
+
     // ---- Grabar ----
 
     private fun selectedInfo() = selected?.let { a.probes[it] }
@@ -216,12 +231,14 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
     private fun canWrite(): Boolean {
         val img = image ?: return false
         val info = selectedInfo() ?: return false
+        if (module == Module.WINDOWS && choices.problem() != null) return false
         return !JobState.running && img.writeBytes <= info.bytes
     }
 
     private fun hint(): String? = when {
         JobState.running -> "Ya hay una grabación en curso."
         image == null -> null
+        module == Module.WINDOWS && choices.problem() != null -> "Revisa las opciones de Windows: ${choices.problem()}"
         selected == null && a.sticks().isNotEmpty() -> "Elige la memoria donde se va a grabar."
         else -> null
     }
@@ -242,6 +259,7 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
             ui.kv("Tamaño", Fmt.capacity(info.bytes)),
             ui.kv("Nombre actual", info.volumeName ?: "Sin nombre"),
             ui.kv("Se grabará", "${module.title} · ${Fmt.size(img.writeBytes)}"))
+        if (module == Module.WINDOWS) ui.add(details, ui.kv("Opciones", choices.summary().removeSuffix(".")), 12f)
         ui.pad(details, 16f); details.background = ui.card(16f, p.surface2)
         val cancel = ui.button("Cancelar", Ui.Btn.OUTLINE) { a.hideSheet() }
         val go = ui.button("Borrar y grabar", Ui.Btn.DANGER) { a.hideSheet(); start(img, info) }
@@ -267,7 +285,8 @@ class ModuleScreen(a: MainActivity, val module: Module) : Screen(a) {
 
     private fun start(img: ImageInfo, info: com.presionlab.grabador.android.job.StickInfo) {
         val u = uri ?: return
-        val req = Request(module, u, img.name, img.writeBytes, info.deviceName, info.label, verify)
+        val req = Request(module, u, img.name, img.writeBytes, info.deviceName, info.label, verify,
+            if (module == Module.WINDOWS) choices.toOptions() else null)
         WriteService.start(a, req)
         a.reset(HomeScreen(a), ProgressScreen(a))
     }

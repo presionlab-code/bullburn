@@ -11,6 +11,15 @@ It has three modules, and you pick which one to use:
   Its loaders are signed by Microsoft: with Secure Boot on, you may need to allow third-party
   certificates (Microsoft UEFI CA) on the PC. It does not boot on old computers that only have
   a legacy BIOS.
+
+  Windows options (all optional; the first one is on by default):
+  - Skip the Microsoft account and allow a local account.
+  - Create the user up front (unattended install), with an install counter: each installed
+    Windows takes one off at first boot and, at zero, the drive deletes the password. Until
+    then the password stays written on the drive.
+  - Remove the TPM 2.0, Secure Boot, RAM and CPU requirements (LabConfig registry keys).
+  - Boot with the loader signed with the "Windows UEFI CA 2023" certificate, when the ISO has
+    it in `sources/boot.wim`.
 - **Linux:** works like balenaEtcher and Win32 Disk Imager. It writes the ISO or IMG as is,
   byte by byte, and reads it back at the end to verify it. It shows the image's SHA-256
   checksum so you can compare it with the one on the download page. Compressed images

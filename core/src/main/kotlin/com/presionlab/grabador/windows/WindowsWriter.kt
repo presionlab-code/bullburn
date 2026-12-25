@@ -83,39 +83,102 @@ object WindowsWriter {
         return WindowsIsoInfo(fs, fs.volumeLabel, total, count, split, parts, hasUefi, warnings, maxPart, ntfs)
     }
 
-    /** [onFormatted] se llama cuando la memoria ya quedó formateada, antes de copiar los archivos. */
+    /**
+     * Graba la memoria. [options] agrega lo de Rufus (autounattend.xml, contador,
+     * cargador de 2023). Devuelve avisos para mostrar en el resultado.
+     * [onFormatted] se llama cuando la memoria ya quedó formateada, antes de copiar los archivos.
+     */
     fun write(info: WindowsIsoInfo, dev: BlockDevice, cancel: CancelToken, progress: ProgressListener, verify: Boolean = true,
-              uefiNtfs: ByteArray? = null, onFormatted: (() -> Unit)? = null) {
+              uefiNtfs: ByteArray? = null, options: WindowsOptions? = null, onFormatted: (() -> Unit)? = null): List<String> {
         val v = VerifyingDevice(dev)
+        val notes = ArrayList<String>()
+        val root = FatNode.Dir("")
+        addDir(info, info.fs.root, root, "")
+        if (options != null) applyOptions(info, options, root, notes)
+        val total = totalBytes(root)
         if (info.ntfs) {
             progress.onProgress(Phase.PREPARING, 0, 1, "Preparando NTFS")
             val builder = NtfsBuilder(v, info.label, uefiNtfs)
-            if (info.totalBytes > builder.capacityBytes) {
-                throw UserFacingException("Los archivos de Windows (${info.totalBytes / 1_000_000} MB) no caben en esta memoria.")
+            if (total > builder.capacityBytes) {
+                throw UserFacingException("Los archivos de Windows (${total / 1_000_000} MB) no caben en esta memoria.")
             }
-            val root = FatNode.Dir("")
-            addDir(info, info.fs.root, root, "")
             var done = 0L
             builder.build(root, cancel, { n ->
                 done += n
-                progress.onProgress(Phase.WRITING, done, info.totalBytes, "")
+                progress.onProgress(Phase.WRITING, done, total, "")
             }, onFormatted)
             if (verify) v.verify(cancel, progress)
-            return
+            return notes
         }
         progress.onProgress(Phase.PREPARING, 0, 1, "Preparando FAT32")
         val builder = Fat32Builder(v, info.label)
-        if (info.totalBytes > builder.capacityBytes) {
-            throw UserFacingException("Los archivos de Windows (${info.totalBytes / 1_000_000} MB) no caben en esta memoria.")
+        if (total > builder.capacityBytes) {
+            throw UserFacingException("Los archivos de Windows (${total / 1_000_000} MB) no caben en esta memoria.")
         }
-        val root = FatNode.Dir("")
-        addDir(info, info.fs.root, root, "")
         var done = 0L
         builder.build(root, cancel, { n ->
             done += n
-            progress.onProgress(Phase.WRITING, done, info.totalBytes, "")
+            progress.onProgress(Phase.WRITING, done, total, "")
         }, onFormatted)
         if (verify) v.verify(cancel, progress)
+        return notes
+    }
+
+    private fun totalBytes(d: FatNode.Dir): Long = d.children.sumOf { if (it is FatNode.File) it.size else totalBytes(it as FatNode.Dir) }
+
+    private fun bytesFile(name: String, data: ByteArray) = FatNode.File(name, data.size.toLong()) { out -> out(data, 0, data.size) }
+
+    /** Busca (sin distinguir mayúsculas) o crea la carpeta [path]. */
+    private fun dirAt(root: FatNode.Dir, path: String, create: Boolean): FatNode.Dir? {
+        var cur = root
+        for (part in path.split('/').filter { it.isNotEmpty() }) {
+            val found = cur.children.firstOrNull { it is FatNode.Dir && it.name.equals(part, true) } as FatNode.Dir?
+            cur = found ?: if (create) FatNode.Dir(part).also { cur.children.add(it) } else return null
+        }
+        return cur
+    }
+
+    /** Pone o reemplaza un archivo. Con [onlyReplace], solo si ya existía. Devuelve true si lo puso. */
+    private fun putFile(root: FatNode.Dir, path: String, data: ByteArray, onlyReplace: Boolean = false): Boolean {
+        val dirPath = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        val dir = dirAt(root, dirPath, !onlyReplace) ?: return false
+        val i = dir.children.indexOfFirst { it is FatNode.File && it.name.equals(name, true) }
+        if (i >= 0) { dir.children[i] = bytesFile(dir.children[i].name, data); return true }
+        if (onlyReplace) return false
+        dir.children.add(bytesFile(name, data))
+        return true
+    }
+
+    private fun applyOptions(info: WindowsIsoInfo, o: WindowsOptions, root: FatNode.Dir, notes: MutableList<String>) {
+        val arm = info.fs.root.find("efi/boot/bootx64.efi") == null && info.fs.root.find("efi/boot/bootaa64.efi") != null
+        if (o.needsAnswerFile) {
+            if (info.fs.root.find("autounattend.xml") != null) notes.add("La ISO ya traía un autounattend.xml; lo reemplacé por el de tus opciones.")
+            putFile(root, "autounattend.xml", Unattend.build(o, if (arm) "arm64" else "amd64"))
+            o.user?.let { u ->
+                putFile(root, "${Unattend.COUNTER_DIR}/${Unattend.COUNTER_FILE}", Unattend.counterFile(u.installs))
+                putFile(root, "${Unattend.COUNTER_DIR}/${Unattend.COUNTER_SCRIPT}", Unattend.counterScript())
+            }
+        }
+        if (o.useCa2023) {
+            val target = if (arm) "efi/boot/bootaa64.efi" else "efi/boot/bootx64.efi"
+            val current = info.fs.root.find(target)
+            val cur = current?.let { e -> ByteArray(e.size.toInt()).also { info.fs.source(e).readFully(0, it, 0, it.size) } }
+            if (cur != null && BootCa2023.signedWith2023(cur)) {
+                notes.add("El cargador de la ISO ya viene firmado con el certificado de Microsoft 2023.")
+            } else {
+                val wim = info.fs.root.find("sources/boot.wim")
+                val files = try { wim?.let { BootCa2023.extract(info.fs.source(it)) } } catch (e: Exception) { null }
+                if (files == null) {
+                    notes.add("Esta ISO no trae el cargador firmado con el certificado de 2023; quedó el normal.")
+                } else {
+                    putFile(root, target, files.bootEfi)
+                    files.bootmgr?.let { putFile(root, "bootmgr.efi", it, onlyReplace = true) }
+                    for ((name, data) in files.fonts) putFile(root, "efi/microsoft/boot/fonts/$name", data, onlyReplace = true)
+                    notes.add("Arranca con el cargador firmado con el certificado de Microsoft 2023.")
+                }
+            }
+        }
     }
 
     private fun addDir(info: WindowsIsoInfo, src: IsoEntry, dst: FatNode.Dir, prefix: String) {

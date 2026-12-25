@@ -34,6 +34,8 @@ class Request(
     val deviceName: String,
     val stickLabel: String,
     val verify: Boolean,
+    /** Opciones del módulo Windows; la contraseña se borra al terminar. */
+    val windowsOptions: com.presionlab.grabador.windows.WindowsOptions? = null,
 )
 
 /** Una fila del resultado: etiqueta, valor y si es buena, mala o neutra. */
