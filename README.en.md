@@ -43,7 +43,9 @@ the `ntfs-3g` tools (`ntfscat`, `ntfsls`, `ntfsfix`).
 ## Status
 
 - Tested with simulated drives (files) and small test images.
-- Not yet tested with real USB drives, full Windows ISOs or real Apple DMGs.
+- Tested on a Pixel 7 Pro with real USB drives: a Windows 10 ISO written in NTFS installed on
+  a Dell PC, and Linux images were written.
+- Not yet tested: a full Windows 11 install, real Apple DMGs and phones with Android 5.
 - The screens use standard Android views, not Jetpack Compose.
 
 ## Licenses

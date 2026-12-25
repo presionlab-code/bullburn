@@ -43,7 +43,9 @@ las herramientas de `ntfs-3g` (`ntfscat`, `ntfsls`, `ntfsfix`).
 ## Estado
 
 - Probado con memorias simuladas (archivos) e imágenes de prueba pequeñas.
-- Falta probar con memorias USB reales, ISO completas de Windows y DMG reales de Apple.
+- Probado en un Pixel 7 Pro con memorias USB reales: una ISO de Windows 10 grabada en NTFS
+  se instaló en una PC Dell, y se grabaron imágenes de Linux.
+- Falta probar Windows 11 completo, DMG reales de Apple y teléfonos con Android 5.
 - Las pantallas usan vistas normales de Android, no Jetpack Compose.
 
 ## Licencias
