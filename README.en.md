@@ -35,9 +35,26 @@ Runs on Android 5.0 (API 21) and later.
 
 ## Screenshots
 
-Taken on a Pixel 7 Pro after writing a Windows 10 ISO with version 0.11 (the app is in Spanish):
+Taken on a Pixel 7 Pro with version 0.12 (the result screen with 0.11). The app is in Spanish:
+home in light and dark mode, Windows module, Windows options, confirmation, progress, Linux
+module and result.
 
-<img src="docs/capturas/resultado-windows.png" alt="Bullburn: the drive is ready" width="300">
+<p>
+  <img src="docs/capturas/inicio.png" alt="Home" width="240">
+  <img src="docs/capturas/inicio-oscuro.png" alt="Home in dark mode" width="240">
+  <img src="docs/capturas/modulo-windows.png" alt="Windows module with the ISO and the drive chosen" width="240">
+</p>
+
+<p>
+  <img src="docs/capturas/opciones-windows.png" alt="Windows options" width="240">
+  <img src="docs/capturas/confirmar.png" alt="Confirmation before erasing" width="240">
+  <img src="docs/capturas/progreso.png" alt="Writing" width="240">
+</p>
+
+<p>
+  <img src="docs/capturas/modulo-linux.png" alt="Linux module" width="240">
+  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="240">
+</p>
 
 ## Building
 

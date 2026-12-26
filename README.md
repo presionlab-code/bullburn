@@ -35,9 +35,25 @@ Funciona desde Android 5.0 (API 21).
 
 ## Capturas
 
-Tomada en un Pixel 7 Pro, al terminar de grabar una ISO de Windows 10 con la versión 0.11:
+Tomadas en un Pixel 7 Pro con la versión 0.12 (el resultado, con la 0.11): inicio en claro y en
+oscuro, módulo Windows, opciones de Windows, confirmación, progreso, módulo Linux y resultado.
 
-<img src="docs/capturas/resultado-windows.png" alt="Bullburn: la memoria quedó lista" width="300">
+<p>
+  <img src="docs/capturas/inicio.png" alt="Inicio" width="240">
+  <img src="docs/capturas/inicio-oscuro.png" alt="Inicio en modo oscuro" width="240">
+  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows con la ISO y la memoria elegidas" width="240">
+</p>
+
+<p>
+  <img src="docs/capturas/opciones-windows.png" alt="Opciones de Windows" width="240">
+  <img src="docs/capturas/confirmar.png" alt="Confirmación antes de borrar" width="240">
+  <img src="docs/capturas/progreso.png" alt="Grabando" width="240">
+</p>
+
+<p>
+  <img src="docs/capturas/modulo-linux.png" alt="Módulo Linux" width="240">
+  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="240">
+</p>
 
 ## Cómo se arma
 
