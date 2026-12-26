@@ -51,10 +51,12 @@ las herramientas de `ntfs-3g` (`ntfscat`, `ntfsls`, `ntfsfix`).
 
 ## Estado
 
-- Probado con memorias simuladas (archivos) e imágenes de prueba pequeñas.
-- Probado en un Pixel 7 Pro con memorias USB reales: una ISO de Windows 10 grabada en NTFS
-  se instaló en una PC Dell, y se grabaron imágenes de Linux.
-- Falta probar Windows 11 completo, DMG reales de Apple y teléfonos con Android 5.
+- Hasta ahora solo se ha probado la versión de Android.
+- Probado en un Pixel 7 Pro con memorias USB reales: una ISO de Windows 10 grabada en NTFS se
+  instaló en una PC Dell, y también funcionaron imágenes de Linux y de Mac.
+- Probado además con memorias simuladas (archivos) e imágenes de prueba pequeñas.
+- Las opciones de Windows de la versión 0.12 todavía no se han probado en una instalación real.
+- Falta probar Windows 11 completo y teléfonos con Android 5.
 - Las pantallas usan vistas normales de Android, no Jetpack Compose.
 
 ## Licencias
