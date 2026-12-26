@@ -33,6 +33,12 @@ La grabación sigue con la pantalla bloqueada (servicio en primer plano).
 
 Funciona desde Android 5.0 (API 21).
 
+## Capturas
+
+Tomada en un Pixel 7 Pro, al terminar de grabar una ISO de Windows 10 con la versión 0.11:
+
+<img src="docs/capturas/resultado-windows.png" alt="Bullburn: la memoria quedó lista" width="300">
+
 ## Cómo se arma
 
 El proyecto se compila sin el plugin de Android de Google:

@@ -33,6 +33,12 @@ Writing keeps going with the screen locked (foreground service).
 
 Runs on Android 5.0 (API 21) and later.
 
+## Screenshots
+
+Taken on a Pixel 7 Pro after writing a Windows 10 ISO with version 0.11 (the app is in Spanish):
+
+<img src="docs/capturas/resultado-windows.png" alt="Bullburn: the drive is ready" width="300">
+
 ## Building
 
 The project builds without Google's Android Gradle plugin:
