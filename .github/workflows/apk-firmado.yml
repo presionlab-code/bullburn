@@ -1,0 +1,63 @@
+# Compila el APK de Bullburn firmado con la llave fija de PresionLAB y lo deja como
+# artefacto descargable de la corrida. No crea releases: esos se publican a mano.
+# La llave y su contraseña vienen de los secretos del repositorio (ver FIRMA.md).
+name: APK firmado
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Herramientas de Android (Debian/Ubuntu)
+        run: sudo apt-get update -q && sudo apt-get install -y -q aapt zipalign apksigner dalvik-exchange
+
+      - name: Clases de Android 14 (guardadas entre corridas)
+        uses: actions/cache@v4
+        with:
+          path: sdk
+          key: android-34-robolectric-10818077
+
+      - name: Armar sdk/android-34.jar si falta
+        run: test -f sdk/android-34.jar || sh tools/make-android-jar.sh
+
+      - name: Revisar que la llave esté cargada
+        env:
+          FIRMA_APK_BASE64: ${{ secrets.FIRMA_APK_BASE64 }}
+          FIRMA_APK_CLAVE: ${{ secrets.FIRMA_APK_CLAVE }}
+          FIRMA_APK_ALIAS: ${{ secrets.FIRMA_APK_ALIAS }}
+        run: |
+          for v in FIRMA_APK_BASE64 FIRMA_APK_CLAVE FIRMA_APK_ALIAS; do
+            eval "x=\${$v:-}"
+            [ -n "$x" ] || { echo "::error::Falta el secreto $v. Los pasos están en FIRMA.md."; exit 1; }
+          done
+
+      - name: Compilar y firmar
+        env:
+          FIRMA_APK_BASE64: ${{ secrets.FIRMA_APK_BASE64 }}
+          FIRMA_APK_CLAVE: ${{ secrets.FIRMA_APK_CLAVE }}
+          FIRMA_APK_ALIAS: ${{ secrets.FIRMA_APK_ALIAS }}
+        run: sh tools/build-apk.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bullburn-apk
+          path: build/apk/bullburn-*.apk
+          if-no-files-found: error

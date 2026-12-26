@@ -68,6 +68,7 @@ sh tools/build-apk.sh          # produces build/apk/bullburn-debug.apk
 `build-apk.sh` uses Gradle (Kotlin), ProGuard (shrinking only), a check that everything
 exists on Android 5.0, `dx`, `aapt2`, `zipalign` and `apksigner` (Debian/Ubuntu packages).
 The test APK is signed with a test key created in `keystore/` (not committed).
+Release builds are signed with the fixed PresionLAB key: the steps are in [FIRMA.md](FIRMA.md).
 
 Tests: `gradle :core:test :app:test`. Some of them use `fsck.fat`, `mtools`, `wimlib-imagex` and
 the `ntfs-3g` tools (`ntfscat`, `ntfsls`, `ntfsfix`).
