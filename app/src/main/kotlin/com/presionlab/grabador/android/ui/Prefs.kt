@@ -18,6 +18,7 @@
 package com.presionlab.grabador.android.ui
 
 import android.content.Context
+import com.presionlab.grabador.android.update.Release
 
 /** Ajustes guardados en el teléfono. */
 object Prefs {
@@ -35,4 +36,22 @@ object Prefs {
 
     fun keepScreenOn(c: Context): Boolean = sp(c).getBoolean("keepScreenOn", false)
     fun setKeepScreenOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("keepScreenOn", v).apply() }
+
+    fun autoUpdate(c: Context): Boolean = sp(c).getBoolean("autoUpdate", true)
+    fun setAutoUpdate(c: Context, v: Boolean) { sp(c).edit().putBoolean("autoUpdate", v).apply() }
+
+    fun lastUpdateCheck(c: Context): Long = sp(c).getLong("updateCheck", 0L)
+
+    /** La última versión que se vio en GitHub, para avisar sin volver a consultar. */
+    fun knownRelease(c: Context): Release? {
+        val s = sp(c)
+        val v = s.getString("updateVersion", null) ?: return null
+        val u = s.getString("updateUrl", null) ?: return null
+        return Release(v, u, s.getLong("updateSize", 0L), s.getString("updateNotes", "") ?: "")
+    }
+
+    fun setUpdateCheck(c: Context, at: Long, r: Release?) {
+        sp(c).edit().putLong("updateCheck", at).putString("updateVersion", r?.version).putString("updateUrl", r?.url)
+            .putLong("updateSize", r?.size ?: 0L).putString("updateNotes", r?.notes).apply()
+    }
 }

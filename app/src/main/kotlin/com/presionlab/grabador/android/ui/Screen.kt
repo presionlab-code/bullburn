@@ -17,10 +17,6 @@
  */
 package com.presionlab.grabador.android.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
-import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -35,6 +31,7 @@ abstract class Screen(val a: MainActivity) {
     open fun onHide() {}
     open fun onUsbChanged() {}
     open fun onJob() {}
+    open fun onUpdate() {}
     /** true si la pantalla se encargó del botón Atrás. */
     open fun onBack(): Boolean = false
     fun refresh() = a.refresh(this)
@@ -55,41 +52,17 @@ abstract class Screen(val a: MainActivity) {
     }
 }
 
-/** El logo de PresionLAB, tal cual viene en su archivo (no se cambia ni se redibuja). */
-object PresionLabLogo {
-    private var bmp: Bitmap? = null
-
-    private fun bitmap(a: MainActivity): Bitmap? {
-        bmp?.let { return it }
-        return try {
-            a.assets.open("presionlab/presionlab-logo-horizontal.png").use { s ->
-                val o = BitmapFactory.Options()
-                o.inSampleSize = 2
-                BitmapFactory.decodeStream(s, null, o)
-            }.also { bmp = it }
-        } catch (e: Exception) { null }
-    }
-
-    /**
-     * El archivo tiene letras oscuras sobre fondo transparente; en modo oscuro se
-     * pone sobre una placa clara para que se lea sin tocar sus colores.
-     */
-    fun view(a: MainActivity, ui: Ui, heightDp: Float): View {
-        val iv = ImageView(a)
-        iv.contentDescription = "PresionLAB"
-        iv.adjustViewBounds = true
-        iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        val b = bitmap(a)
-        if (b != null) iv.setImageBitmap(b)
-        val h = ui.dp(heightDp)
-        val w = if (b != null) h * b.width / b.height else h * 4
-        if (!ui.p.dark) { iv.layoutParams = LinearLayout.LayoutParams(w, h); return iv }
-        val plate = FrameLayout(a)
-        plate.background = ui.shape(Color.parseColor("#F7F5F3"), 5f)
-        plate.addView(iv, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
-        plate.layoutParams = LinearLayout.LayoutParams(w, h)
-        return plate
-    }
+/** "BY PRESIONLAB" con el logo tal cual (tools/art/logo_presionlab.py): no se cambia ni se redibuja a mano. */
+fun byPresionLab(ui: Ui, heightDp: Float): View {
+    val by = ui.text("BY", heightDp * 0.9f, 500, ui.p.text2)
+    by.letterSpacing = 0.1f
+    val iv = ImageView(ui.ctx)
+    iv.setImageDrawable(ui.drawable(if (ui.p.dark) "logo_presionlab_oscuro" else "logo_presionlab_claro"))
+    iv.scaleType = ImageView.ScaleType.FIT_CENTER
+    iv.contentDescription = "PRESIONLAB"
+    val h = ui.dp(heightDp)
+    iv.layoutParams = LinearLayout.LayoutParams(Math.round(h * 13.421f), h)
+    return ui.row(6f, by, iv)
 }
 
 /** El logo de Bullburn (llama, disco y toro en relieve). */

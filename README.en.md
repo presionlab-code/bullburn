@@ -33,6 +33,12 @@ Writing keeps going with the screen locked (foreground service).
 
 Runs on Android 5.0 (API 21) and later.
 
+**Updates itself:** when you open it, it checks this repository's releases for a new version, at
+most twice a day. If there is one, the home screen says so and one tap installs it. You can also
+check by hand or turn this off in **Ajustes → Actualizaciones**. That is the only thing it uses the
+internet for: it sends no data about you or your phone. Versions up to 0.13 do not have this, so
+install the new one by hand the first time.
+
 ## Screenshots
 
 Taken on a Pixel 7 Pro with version 0.12 (the result screen with 0.11). The app is in Spanish:
@@ -96,5 +102,5 @@ the `ntfs-3g` tools (`ntfscat`, `ntfsls`, `ntfsfix`).
   ([EfiFs](https://github.com/pbatard/efifs)) drivers, all under the GPL.
 - It uses Apache Commons Compress and XZ for Java (Apache 2.0 and public domain).
 - Geist font by Vercel, under the SIL Open Font License 1.1 (`app/src/main/assets/fonts/OFL-Geist.txt`).
-- The PresionLAB logo (`app/src/main/assets/presionlab/`) is a PresionLAB trademark: it is
+- The PresionLAB logo (`app/src/main/res/drawable/logo_presionlab_*.xml`) is a PresionLAB trademark: it is
   not covered by the GPL and must not be modified.

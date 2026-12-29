@@ -33,6 +33,12 @@ La grabación sigue con la pantalla bloqueada (servicio en primer plano).
 
 Funciona desde Android 5.0 (API 21).
 
+**Se actualiza sola:** al abrirla busca, como mucho dos veces al día, si hay una versión nueva en
+los releases de este repositorio. Si la hay, avisa en Inicio y se instala con un toque. También se
+puede buscar a mano o apagar el aviso en **Ajustes → Actualizaciones**. Para eso usa internet, y
+solo para eso: no envía datos tuyos ni del teléfono. Las versiones hasta la 0.13 no traen este
+botón: la primera vez hay que instalar la nueva a mano.
+
 ## Capturas
 
 Tomadas en un Pixel 7 Pro con la versión 0.12 (el resultado, con la 0.11): inicio en claro y en
@@ -96,5 +102,5 @@ las herramientas de `ntfs-3g` (`ntfscat`, `ntfsls`, `ntfsfix`).
   de [EfiFs](https://github.com/pbatard/efifs), todos bajo GPL.
 - Usa Apache Commons Compress y XZ for Java (Apache 2.0 y dominio público).
 - Fuente Geist de Vercel, bajo la SIL Open Font License 1.1 (`app/src/main/assets/fonts/OFL-Geist.txt`).
-- El logo de PresionLAB (`app/src/main/assets/presionlab/`) es marca de PresionLAB: no está
+- El logo de PresionLAB (`app/src/main/res/drawable/logo_presionlab_*.xml`) es marca de PresionLAB: no está
   bajo la GPL y no se debe modificar.

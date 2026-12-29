@@ -47,6 +47,7 @@ import com.presionlab.grabador.android.ui.ProgressScreen
 import com.presionlab.grabador.android.ui.ResultScreen
 import com.presionlab.grabador.android.ui.Screen
 import com.presionlab.grabador.android.ui.Ui
+import com.presionlab.grabador.android.update.Updater
 import com.presionlab.grabador.android.usb.UsbPermission
 import com.presionlab.grabador.android.usb.UsbStick
 import java.util.concurrent.Executors
@@ -105,6 +106,7 @@ class MainActivity : Activity() {
     }
 
     private val jobListener: () -> Unit = { top().onJob() }
+    private val updateListener: () -> Unit = { top().onUpdate() }
 
     override fun onStart() {
         super.onStart()
@@ -113,15 +115,20 @@ class MainActivity : Activity() {
         f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         Compat.registerReceiver(this, usbReceiver, f)
         JobState.listen(jobListener)
+        Updater.listen(updateListener)
         started = true
         top().onUsbChanged()
         top().onJob()
+        top().onUpdate()
+        Updater.resume(this)
+        Updater.checkOnOpen(this)
     }
 
     override fun onStop() {
         started = false
         try { unregisterReceiver(usbReceiver) } catch (_: Exception) {}
         JobState.unlisten(jobListener)
+        Updater.unlisten(updateListener)
         super.onStop()
     }
 

@@ -21,6 +21,7 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -70,6 +71,21 @@ object Compat {
     @Suppress("DEPRECATION")
     fun stopForeground(s: Service) {
         if (Build.VERSION.SDK_INT >= 24) s.stopForeground(Service.STOP_FOREGROUND_REMOVE) else s.stopForeground(true)
+    }
+
+    /** Android 8+: permiso por app para instalar. Antes es un ajuste general y Android lo pide solo. */
+    fun canInstall(c: Context): Boolean = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
+
+    fun openInstallSettings(a: Activity) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val i = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + a.packageName))
+        try { a.startActivity(i) } catch (_: Exception) { a.startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+    }
+
+    /** El instalador le agrega datos al aviso, así que desde Android 12 debe ser modificable. */
+    fun statusIntent(c: Context, id: Int, i: Intent): PendingIntent {
+        val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
     }
 
     fun usbVersion(d: android.hardware.usb.UsbDevice): String? = if (Build.VERSION.SDK_INT >= 23) d.version else null

@@ -26,6 +26,7 @@ import com.presionlab.grabador.android.MainActivity
 import com.presionlab.grabador.android.job.Fmt
 import com.presionlab.grabador.android.job.JobState
 import com.presionlab.grabador.android.job.Module
+import com.presionlab.grabador.android.update.Updater
 
 /** Inicio: elegir el módulo. */
 class HomeScreen(a: MainActivity) : Screen(a) {
@@ -34,8 +35,7 @@ class HomeScreen(a: MainActivity) : Screen(a) {
     override fun build(ui: Ui): View {
         val p = ui.p
         // Encabezado: logo, nombre, "by PresionLAB" y Ajustes.
-        val by = ui.row(5f, ui.text("by", 11f, 400, p.text2), PresionLabLogo.view(a, ui, 15f))
-        val names = ui.col(3f, ui.text("Bullburn", 21f, 700), by)
+        val names = ui.col(5f, ui.text("Bullburn", 21f, 700), byPresionLab(ui, 8f))
         val gear = FrameLayout(a)
         gear.contentDescription = "Ajustes"
         ui.pressable(gear, ui.card(12f), 12f)
@@ -54,8 +54,26 @@ class HomeScreen(a: MainActivity) : Screen(a) {
         for (m in Module.values()) ui.add(mods, moduleCard(ui, m), 12f)
         ui.pad(mods, 20f, 16f)
 
-        val content = ui.col(0f, header, intro, mods, ui.spacer(), bottomCard(ui))
+        val content = ui.col(0f, header, intro, mods, ui.spacer())
+        updateCard(ui)?.let { ui.add(content, it) }
+        ui.add(content, bottomCard(ui))
         return page(ui, content)
+    }
+
+    /** Aviso de versión nueva; no sale mientras se graba. */
+    private fun updateCard(ui: Ui): View? {
+        val r = Updater.release
+        if (r == null || JobState.running) return null
+        val row = ui.row(12f, bullburnLogo(ui, 32f),
+            ui.fill(ui.col(2f, ui.text("Hay una versión nueva: ${r.version}", 14f, 600), ui.text("Toca para actualizar Bullburn.", 13f, 400, ui.p.text2))),
+            ui.icon("ic_chevron", 20f, ui.p.text2))
+        ui.pad(row, 16f, 12f)
+        ui.pressable(row, ui.card(14f, ui.p.soft, ui.p.accent), 14f)
+        row.setOnClickListener { a.push(UpdateScreen(a)) }
+        val wrap = FrameLayout(a)
+        wrap.addView(row, FrameLayout.LayoutParams(-1, -2))
+        ui.pad(wrap, 20f, 0f, 20f, 12f)
+        return wrap
     }
 
     private fun moduleCard(ui: Ui, m: Module): View {
@@ -112,6 +130,9 @@ class HomeScreen(a: MainActivity) : Screen(a) {
 
     override fun onUsbChanged() = refresh()
 
+    private var lastRelease = Updater.release
+    override fun onUpdate() { if (Updater.release !== lastRelease) { lastRelease = Updater.release; refresh() } }
+
     private var lastRunning = false
     override fun onJob() {
         if (JobState.running != lastRunning) { lastRunning = JobState.running; refresh(); return }
@@ -157,17 +178,28 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             checkRow(ui, "Mantener la pantalla encendida", "Solo mientras graba.", Prefs.keepScreenOn(a)) { Prefs.setKeepScreenOn(a, it) })
         ui.pad(rec, 16f, 0f); rec.background = ui.card()
 
-        val by = ui.row(6f, ui.text("by", 12f, 400, p.text2), PresionLabLogo.view(a, ui, 20f))
+        val r = Updater.release
+        val find = ui.row(12f, ui.fill(ui.col(2f, ui.text(if (r != null) "Hay una versión nueva: ${r.version}" else "Buscar actualización", 15f, 600),
+            ui.text(if (r != null) "Toca para ver qué trae e instalarla." else "Tienes la ${Updater.installedVersion(a)}.", 13f, 400, p.text2, 1.2f))), ui.icon("ic_chevron", 20f, p.text2))
+        ui.pad(find, 0f, 14f)
+        find.setOnClickListener { a.push(UpdateScreen(a)); if (Updater.release == null) Updater.check(a) }
+        val upd = ui.col(0f, find, ui.hline(),
+            checkRow(ui, "Buscar al abrir la app", "Avisa en Inicio cuando hay una versión nueva. No envía datos tuyos.", Prefs.autoUpdate(a)) { Prefs.setAutoUpdate(a, it) })
+        ui.pad(upd, 16f, 0f); upd.background = ui.card()
+
         val about = ui.col(10f,
-            ui.row(12f, bullburnLogo(ui, 44f), ui.col(4f, ui.text("Bullburn · versión 0.13", 16f, 700), by)),
+            ui.row(12f, bullburnLogo(ui, 44f), ui.col(6f, ui.text("Bullburn · versión ${Updater.installedVersion(a)}", 16f, 700), byPresionLab(ui, 9f))),
             ui.text("Código abierto bajo la licencia GPLv3. Se basa en ideas de Rufus, balenaEtcher, Win32 Disk Imager, EtchDroid, ntfs-3g, wimlib, dmg2img y LZFSE. Incluye la partición UEFI:NTFS de Rufus (GPL). Fuente Geist (OFL).", 13f, 400, p.text2, 1.25f))
         ui.pad(about, 16f); about.background = ui.card()
 
         val content = ui.col(0f, ui.topBar("Ajustes") { a.pop() },
-            ui.section("Apariencia", look), ui.section("Grabación", rec), ui.section("Acerca de", about))
+            ui.section("Apariencia", look), ui.section("Grabación", rec), ui.section("Actualizaciones", upd), ui.section("Acerca de", about))
         ui.pad(content, 0f, 0f, 0f, 20f)
         return page(ui, content)
     }
+
+    private var lastRelease = Updater.release
+    override fun onUpdate() { if (Updater.release !== lastRelease) { lastRelease = Updater.release; refresh() } }
 
     private fun checkRow(ui: Ui, title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit): View {
         val box = CheckBox(ui, value, onChange)
