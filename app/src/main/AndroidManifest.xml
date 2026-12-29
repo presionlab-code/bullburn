@@ -5,8 +5,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.presionlab.bullburn"
-    android:versionCode="12"
-    android:versionName="0.12">
+    android:versionCode="13"
+    android:versionName="0.13">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Genera los íconos de Bullburn para Android (vectores y PNG del lanzador).
+"""Genera los íconos de Bullburn para Android (vectores; el del lanzador lo hace iconos.py).
 
-Uso: python3 -I tools/art/make_res.py   (necesita cairosvg para los PNG)
+Uso: python3 -I tools/art/make_res.py   (necesita rsvg-convert y magick)
 El logo sale de fire.py, el mismo dibujo aprobado en el concepto visual.
 """
 import os, re, sys
@@ -74,28 +74,15 @@ logo = (f'  <path android:pathData="{fire.OUTER}" android:fillColor="#FFEA580C"/
         f'  <path android:pathData="{fire.INNER}" android:fillColor="#FFFBBF24"/>\n'
         f'  <path android:pathData="{circle(32, 43, 14.5)}" android:fillColor="{disc}"/>\n'
         f'  <path android:pathData="{circle(32, 43, 12)}" android:strokeColor="{ring}" android:strokeWidth="0.6" android:fillColor="#00000000"/>\n'
-        f'  <path android:pathData="{circle(32, 43, 6)}" android:strokeColor="{ring}" android:strokeWidth="0.6" android:fillColor="#00000000"/>\n'
         f'  <group>\n  <clip-path android:pathData="{circle(32, 43, 13.6)}"/>\n'
         + bull_group("#FFB98F6E", 5, alpha=0.3)
         + bull_group("#FFFFFFFF", 3.2, 0.4, 0.4)
         + bull_group("#FF5E3B26", 3.2, -0.4, -0.4)
         + bull_group("#FF9A6B4C", 2.3)
-        + '  </group>\n'
-        f'  <path android:pathData="{circle(32, 43, 2.2)}" android:fillColor="#FFFBBF24" android:strokeColor="{ring}" android:strokeWidth="0.6"/>\n')
+        + '  </group>\n')
 vector("logo_bullburn", 64, logo, vw=64, vh=64)
 
-# PNG del lanzador: cuadro Carbón redondeado con el logo, como en el concepto.
-try:
-    import cairosvg
-except ImportError:
-    print("cairosvg no está instalado: solo se generaron los vectores")
-    sys.exit(0)
-for dpi, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
-    d = os.path.join(RES, f"mipmap-{dpi}")
-    os.makedirs(d, exist_ok=True)
-    inner = fire.logo(64)
-    inner = inner.replace('<svg width="64" height="64"', '<svg x="14" y="14" width="68" height="68"', 1)
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 96 96">'
-           f'<rect x="2" y="2" width="92" height="92" rx="22" fill="#1C1714"/>{inner}</svg>')
-    cairosvg.svg2png(bytestring=svg.encode(), write_to=os.path.join(d, "ic_launcher.png"))
+# El ícono del lanzador lo hace iconos.py
+import subprocess  # noqa: E402
+subprocess.run([sys.executable, os.path.join(HERE, "iconos.py")], check=True)
 print("listo")

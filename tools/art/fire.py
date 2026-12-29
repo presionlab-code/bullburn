@@ -27,9 +27,7 @@ def logo(size, label="Logo de Bullburn (propuesta)", disc="#ECE7E2", ring="#CDC3
             f'<defs><clipPath id="{cid}"><circle cx="32" cy="43" r="13.6"></circle></clipPath></defs>'
             f'<circle cx="32" cy="43" r="14.5" fill="{disc}"></circle>'
             f'<circle cx="32" cy="43" r="12" fill="none" stroke="{ring}" stroke-width=".6"></circle>'
-            f'<circle cx="32" cy="43" r="6" fill="none" stroke="{ring}" stroke-width=".6"></circle>'
             f'{relief}'
-            f'<circle cx="32" cy="43" r="2.2" fill="{inner}" stroke="{ring}" stroke-width=".6"></circle>'
             f'</svg>')
 
 def stamp(size, color, bg, label="Sello de Bullburn en un color (propuesta)"):
