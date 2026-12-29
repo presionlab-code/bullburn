@@ -46,8 +46,8 @@ Crea estos tres:
 
 ## 4. Sacar una versión firmada
 
-- Sube una etiqueta de versión (por ejemplo `v0.13`), o en **Actions → APK firmado** toca
-  **Run workflow**.
+- Desde la 0.13 se firma en la computadora (ver abajo) y la llave no se sube a GitHub.
+- Si cargaste los secretos, también puedes ir a **Actions → APK firmado** y tocar **Run workflow**.
 - Al terminar, baja el APK desde **Artifacts** al final de la corrida (`bullburn-apk`).
 - Publica el release a mano y adjunta ese APK. El flujo no crea releases.
 
@@ -108,8 +108,8 @@ Create these three:
 
 ## 4. Build a signed version
 
-- Push a version tag (for example `v0.13`), or open **Actions → APK firmado** and press
-  **Run workflow**.
+- Since 0.13, releases are signed on the computer (see below) and the key is not uploaded to GitHub.
+- If you added the secrets, you can also open **Actions → APK firmado** and press **Run workflow**.
 - When it finishes, download the APK from **Artifacts** at the bottom of the run
   (`bullburn-apk`).
 - Publish the release by hand and attach that APK. The workflow does not create releases.

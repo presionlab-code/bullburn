@@ -5,8 +5,6 @@ name: APK firmado
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: read
