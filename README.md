@@ -1,9 +1,60 @@
-# Bullburn by PresionLAB
+<p align="center"><img src="docs/icono.png" alt="Ícono de Bullburn: una llama" width="168"></p>
 
-*[Read in English](README.en.md)*
+<h1 align="center">Bullburn</h1>
 
-Graba memorias USB desde un teléfono Android, sin root, por un cable o adaptador OTG.
-Tiene tres módulos y la persona elige cuál usar:
+<p align="center">by <b>PresionLAB</b><br>
+Graba memorias USB de Windows, Linux y Mac desde un teléfono Android,<br>sin root, por un cable o adaptador OTG.</p>
+
+<p align="center"><a href="https://github.com/presionlab-code/bullburn/releases/latest"><b>Descargar la última versión</b></a> · Android 5.0 o más nuevo · <a href="README.en.md">Read in English</a></p>
+
+<p align="center">
+  <img src="docs/capturas/inicio.png" alt="Inicio" width="230">
+  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows con la ISO y la memoria elegidas" width="230">
+  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="230">
+</p>
+
+**En esta página:** [Instalar](#instalar) · [Cómo se usa](#cómo-se-usa) · [Los tres módulos](#los-tres-módulos) ·
+[Ajustes](#ajustes) · [Cómo se arma](#cómo-se-arma) · [Estado](#estado) · [Licencias](#licencias)
+
+## Instalar
+
+1. En [la última versión](https://github.com/presionlab-code/bullburn/releases/latest) baja el archivo `.apk` y ábrelo en el teléfono.
+2. Si Android pregunta, deja que tu navegador instale aplicaciones.
+3. Abre Bullburn. No hace falta root ni computadora.
+
+Necesitas un teléfono que acepte memorias USB (OTG) y una memoria. Si la memoria no es USB-C, usa un adaptador.
+
+## Cómo se usa
+
+> **Grabar borra todo lo que tiene la memoria.** Guarda antes lo que quieras conservar.
+
+**1. Elige qué vas a grabar:** Windows, Linux o Mac.
+
+**2. Toca Elegir imagen** y busca la ISO, IMG o DMG que descargaste. La app te dice si sirve.
+
+**3. Conecta la memoria.** Aparece sola; elígela y toca **Grabar**. Android puede pedirte permiso para usarla.
+
+<p align="center">
+  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows" width="230">
+  <img src="docs/capturas/modulo-linux.png" alt="Módulo Linux" width="230">
+</p>
+
+**4. Confirma.** Antes de borrar, la app muestra el nombre, el tamaño y el volumen actual de la memoria. Revisa
+que sea la correcta y toca **Borrar y grabar**.
+
+**5. Espera.** Puedes bloquear la pantalla: la grabación sigue. No desconectes la memoria hasta ver
+**La memoria quedó lista**.
+
+<p align="center">
+  <img src="docs/capturas/confirmar.png" alt="Confirmación antes de borrar" width="230">
+  <img src="docs/capturas/progreso.png" alt="Grabando" width="230">
+  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="230">
+</p>
+
+**6. Arranca la computadora desde la memoria.** Conéctala, enciéndela y abre el menú de arranque; casi siempre
+es una tecla como F12, F9 o Esc al encender.
+
+## Los tres módulos
 
 - **Windows:** al estilo de Rufus en modo NTFS. Arma una partición NTFS nueva en la memoria y
   copia los archivos de la ISO, con `sources/install.wim` entero, sin partirlo. Al final de la
@@ -28,38 +79,32 @@ Tiene tres módulos y la persona elige cuál usar:
   (zlib, bzip2, LZFSE, LZMA y ADC). Avisa si el DMG tiene contraseña y si la imagen no trae
   `boot.efi` (por ejemplo, cuando solo contiene un `.pkg`).
 
-Antes de borrar, la app muestra el nombre, el tamaño y el volumen actual de la memoria elegida.
-La grabación sigue con la pantalla bloqueada (servicio en primer plano).
-
-Funciona desde Android 5.0 (API 21).
-
-**Se actualiza sola:** al abrirla busca, como mucho dos veces al día, si hay una versión nueva en
-los releases de este repositorio. Si la hay, avisa en Inicio y se instala con un toque. También se
-puede buscar a mano o apagar el aviso en **Ajustes → Actualizaciones**. Para eso usa internet, y
-solo para eso: no envía datos tuyos ni del teléfono. Las versiones hasta la 0.13 no traen este
-botón: la primera vez hay que instalar la nueva a mano.
-
-## Capturas
-
-Tomadas en un Pixel 7 Pro con la versión 0.12 (el resultado, con la 0.11): inicio en claro y en
-oscuro, módulo Windows, opciones de Windows, confirmación, progreso, módulo Linux y resultado.
-
-<p>
-  <img src="docs/capturas/inicio.png" alt="Inicio" width="240">
-  <img src="docs/capturas/inicio-oscuro.png" alt="Inicio en modo oscuro" width="240">
-  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows con la ISO y la memoria elegidas" width="240">
+<p align="center">
+  <img src="docs/capturas/opciones-windows.png" alt="Opciones de Windows" width="230">
 </p>
 
-<p>
-  <img src="docs/capturas/opciones-windows.png" alt="Opciones de Windows" width="240">
-  <img src="docs/capturas/confirmar.png" alt="Confirmación antes de borrar" width="240">
-  <img src="docs/capturas/progreso.png" alt="Grabando" width="240">
+## Ajustes
+
+Se abren con el engranaje de arriba a la derecha.
+
+<p align="center">
+  <img src="docs/capturas/ajustes.png" alt="Ajustes" width="230">
+  <img src="docs/capturas/inicio-oscuro.png" alt="Inicio en modo oscuro" width="230">
 </p>
 
-<p>
-  <img src="docs/capturas/modulo-linux.png" alt="Módulo Linux" width="240">
-  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="240">
-</p>
+| Ajuste | Para qué sirve |
+|---|---|
+| **Tema** | Automático, claro u oscuro |
+| **Comprobar siempre al terminar** | Lee la memoria de vuelta para confirmar que todo quedó bien |
+| **Mantener la pantalla encendida** | Solo mientras graba |
+| **Buscar actualización** | Busca aquí la última versión y la instala |
+| **Buscar al abrir la app** | Avisa en Inicio cuando hay una versión nueva |
+
+**Se actualiza sola:** al abrirla busca, como mucho dos veces al día, si hay una versión nueva en este repositorio y
+se instala con un toque. Para eso usa internet, y solo para eso: no envía datos tuyos ni del
+teléfono. Las versiones hasta la 0.13 no traen este botón: la primera vez hay que instalar la nueva a mano.
+
+Las capturas son de las versiones 0.11 a 0.14; algún detalle puede verse distinto.
 
 ## Cómo se arma
 

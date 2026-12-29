@@ -1,9 +1,62 @@
-# Bullburn by PresionLAB
+<p align="center"><img src="docs/icono.png" alt="Bullburn icon: a flame" width="168"></p>
 
-*[Leer en español](README.md)*
+<h1 align="center">Bullburn</h1>
 
-Write USB flash drives from an Android phone, without root, over an OTG cable or adapter.
-It has three modules, and you pick which one to use:
+<p align="center">by <b>PresionLAB</b><br>
+Write Windows, Linux and Mac USB drives from an Android phone,<br>without root, over an OTG cable or adapter.</p>
+
+<p align="center"><a href="https://github.com/presionlab-code/bullburn/releases/latest"><b>Download the latest version</b></a> · Android 5.0 or newer · <a href="README.md">Leer en español</a></p>
+
+<p align="center">
+  <img src="docs/capturas/inicio.png" alt="Home" width="230">
+  <img src="docs/capturas/modulo-windows.png" alt="Windows module with the ISO and the drive chosen" width="230">
+  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="230">
+</p>
+
+**On this page:** [Install](#install) · [How to use it](#how-to-use-it) · [The three modules](#the-three-modules) ·
+[Settings](#settings) · [Building](#building) · [Status](#status) · [Licenses](#licenses)
+
+The app itself is in Spanish; button names below are given as they appear, with their meaning.
+
+## Install
+
+1. In [the latest version](https://github.com/presionlab-code/bullburn/releases/latest), download the `.apk` file and open it on the phone.
+2. If Android asks, allow your browser to install apps.
+3. Open Bullburn. No root and no computer needed.
+
+You need a phone that accepts USB drives (OTG) and a drive. If the drive isn't USB-C, use an adapter.
+
+## How to use it
+
+> **Writing erases everything on the drive.** Save anything you want to keep first.
+
+**1. Pick what to write:** Windows, Linux or Mac.
+
+**2. Tap *Elegir imagen*** (choose image) and find the ISO, IMG or DMG you downloaded. The app tells you if it works.
+
+**3. Connect the drive.** It shows up by itself; select it and tap ***Grabar*** (write). Android may ask for permission.
+
+<p align="center">
+  <img src="docs/capturas/modulo-windows.png" alt="Windows module" width="230">
+  <img src="docs/capturas/modulo-linux.png" alt="Linux module" width="230">
+</p>
+
+**4. Confirm.** Before erasing, the app shows the drive's name, size and current volume. Check it's the right
+one and tap ***Borrar y grabar*** (erase and write).
+
+**5. Wait.** You can lock the screen: writing goes on. Don't unplug the drive until you see
+***La memoria quedó lista*** (the drive is ready).
+
+<p align="center">
+  <img src="docs/capturas/confirmar.png" alt="Confirmation before erasing" width="230">
+  <img src="docs/capturas/progreso.png" alt="Writing" width="230">
+  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="230">
+</p>
+
+**6. Boot the computer from the drive.** Plug it in, turn the computer on and open its boot menu, usually with a key
+such as F12, F9 or Esc.
+
+## The three modules
 
 - **Windows:** works like Rufus in NTFS mode. It builds a new NTFS partition on the drive and
   copies the files from the ISO, with `sources/install.wim` whole, not split. At the end of the
@@ -28,39 +81,32 @@ It has three modules, and you pick which one to use:
   (zlib, bzip2, LZFSE, LZMA and ADC). It warns you if the DMG is password-protected and if the
   image has no `boot.efi` (for example, when it only contains a `.pkg`).
 
-Before erasing anything, the app shows the name, size and current volume name of the chosen drive.
-Writing keeps going with the screen locked (foreground service).
-
-Runs on Android 5.0 (API 21) and later.
-
-**Updates itself:** when you open it, it checks this repository's releases for a new version, at
-most twice a day. If there is one, the home screen says so and one tap installs it. You can also
-check by hand or turn this off in **Ajustes → Actualizaciones**. That is the only thing it uses the
-internet for: it sends no data about you or your phone. Versions up to 0.13 do not have this, so
-install the new one by hand the first time.
-
-## Screenshots
-
-Taken on a Pixel 7 Pro with version 0.12 (the result screen with 0.11). The app is in Spanish:
-home in light and dark mode, Windows module, Windows options, confirmation, progress, Linux
-module and result.
-
-<p>
-  <img src="docs/capturas/inicio.png" alt="Home" width="240">
-  <img src="docs/capturas/inicio-oscuro.png" alt="Home in dark mode" width="240">
-  <img src="docs/capturas/modulo-windows.png" alt="Windows module with the ISO and the drive chosen" width="240">
+<p align="center">
+  <img src="docs/capturas/opciones-windows.png" alt="Windows options" width="230">
 </p>
 
-<p>
-  <img src="docs/capturas/opciones-windows.png" alt="Windows options" width="240">
-  <img src="docs/capturas/confirmar.png" alt="Confirmation before erasing" width="240">
-  <img src="docs/capturas/progreso.png" alt="Writing" width="240">
+## Settings
+
+Open them with the gear at the top right.
+
+<p align="center">
+  <img src="docs/capturas/ajustes.png" alt="Settings" width="230">
+  <img src="docs/capturas/inicio-oscuro.png" alt="Home in dark mode" width="230">
 </p>
 
-<p>
-  <img src="docs/capturas/modulo-linux.png" alt="Linux module" width="240">
-  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="240">
-</p>
+| Setting | What it does |
+|---|---|
+| **Tema** | Theme: automatic, light or dark |
+| **Comprobar siempre al terminar** | Reads the drive back to confirm everything was written correctly |
+| **Mantener la pantalla encendida** | Keeps the screen on, only while writing |
+| **Buscar actualización** | Looks for the latest version here and installs it |
+| **Buscar al abrir la app** | Tells you on Home when there is a new version |
+
+**It updates itself:** when opened, at most twice a day, it checks this repository for a new version, which installs with
+one tap. That is the only thing it uses the internet for: it sends no data about you or the phone.
+Versions up to 0.13 don't have this button: install the new one by hand the first time.
+
+Screenshots are from versions 0.11 to 0.14; some details may look different.
 
 ## Building
 
