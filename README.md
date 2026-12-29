@@ -8,9 +8,9 @@ Graba memorias USB de Windows, Linux y Mac desde un teléfono Android,<br>sin ro
 <p align="center"><a href="https://github.com/presionlab-code/bullburn/releases/latest"><b>Descargar la última versión</b></a> · Android 5.0 o más nuevo · <a href="README.en.md">Read in English</a></p>
 
 <p align="center">
-  <img src="docs/capturas/inicio.png" alt="Inicio" width="230">
-  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows con la ISO y la memoria elegidas" width="230">
-  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="230">
+  <img src="docs/capturas/inicio.png" alt="Inicio" width="31%">
+  <img src="docs/capturas/modulo-windows.png" alt="Módulo Windows con la ISO y la memoria elegidas" width="31%">
+  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="31%">
 </p>
 
 **En esta página:** [Instalar](#instalar) · [Cómo se usa](#cómo-se-usa) · [Los tres módulos](#los-tres-módulos) ·
@@ -46,9 +46,9 @@ que sea la correcta y toca **Borrar y grabar**.
 **La memoria quedó lista**.
 
 <p align="center">
-  <img src="docs/capturas/confirmar.png" alt="Confirmación antes de borrar" width="230">
-  <img src="docs/capturas/progreso.png" alt="Grabando" width="230">
-  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="230">
+  <img src="docs/capturas/confirmar.png" alt="Confirmación antes de borrar" width="31%">
+  <img src="docs/capturas/progreso.png" alt="Grabando" width="31%">
+  <img src="docs/capturas/resultado-windows.png" alt="La memoria quedó lista" width="31%">
 </p>
 
 **6. Arranca la computadora desde la memoria.** Conéctala, enciéndela y abre el menú de arranque; casi siempre

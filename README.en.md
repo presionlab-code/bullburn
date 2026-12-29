@@ -8,9 +8,9 @@ Write Windows, Linux and Mac USB drives from an Android phone,<br>without root, 
 <p align="center"><a href="https://github.com/presionlab-code/bullburn/releases/latest"><b>Download the latest version</b></a> · Android 5.0 or newer · <a href="README.md">Leer en español</a></p>
 
 <p align="center">
-  <img src="docs/capturas/inicio.png" alt="Home" width="230">
-  <img src="docs/capturas/modulo-windows.png" alt="Windows module with the ISO and the drive chosen" width="230">
-  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="230">
+  <img src="docs/capturas/inicio.png" alt="Home" width="31%">
+  <img src="docs/capturas/modulo-windows.png" alt="Windows module with the ISO and the drive chosen" width="31%">
+  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="31%">
 </p>
 
 **On this page:** [Install](#install) · [How to use it](#how-to-use-it) · [The three modules](#the-three-modules) ·
@@ -48,9 +48,9 @@ one and tap ***Borrar y grabar*** (erase and write).
 ***La memoria quedó lista*** (the drive is ready).
 
 <p align="center">
-  <img src="docs/capturas/confirmar.png" alt="Confirmation before erasing" width="230">
-  <img src="docs/capturas/progreso.png" alt="Writing" width="230">
-  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="230">
+  <img src="docs/capturas/confirmar.png" alt="Confirmation before erasing" width="31%">
+  <img src="docs/capturas/progreso.png" alt="Writing" width="31%">
+  <img src="docs/capturas/resultado-windows.png" alt="The drive is ready" width="31%">
 </p>
 
 **6. Boot the computer from the drive.** Plug it in, turn the computer on and open its boot menu, usually with a key
